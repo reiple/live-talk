@@ -7,7 +7,7 @@ export const STAGE_W = 1920;
 export const STAGE_H = 1080;
 
 /** 이미지 파일 없이 쓸 수 있는 CSS 배경 프리셋 */
-const BG_PRESETS: Record<string, string> = {
+export const BG_PRESETS: Record<string, string> = {
   studio: [
     'radial-gradient(ellipse 30% 22% at 78% 22%, #ff6fc855 0, transparent 70%)',
     'radial-gradient(ellipse 26% 30% at 18% 28%, #3fe0c255 0, transparent 70%)',
@@ -18,6 +18,14 @@ const BG_PRESETS: Record<string, string> = {
     'radial-gradient(circle at 80% 18%, #fff7c8 0 3%, #fff7c822 3.4%, transparent 12%)',
     'radial-gradient(1px 1px at 20% 30%, #fff 50%, transparent), radial-gradient(1px 1px at 60% 12%, #fff 50%, transparent)',
     'linear-gradient(180deg, #0a0f2c 0%, #1d2a5a 60%, #33245a 100%)',
+  ].join(','),
+  /** 클린룸 느낌: 천장 조명 줄, 벽 패널, 바닥 타일 */
+  fab: [
+    'linear-gradient(180deg, #e8f1ff30 0 1.2%, transparent 1.2% 9%, #e8f1ff18 9% 10%, transparent 10%)',
+    'radial-gradient(ellipse 45% 32% at 50% 30%, #8fd3ff2e 0, transparent 70%)',
+    'repeating-linear-gradient(90deg, #ffffff0e 0 3px, transparent 3px 200px)',
+    'repeating-linear-gradient(90deg, #00000018 0 2px, transparent 2px 90px)',
+    'linear-gradient(180deg, #304766 0%, #273b57 66%, #1e2d45 66.2%, #152036 100%)',
   ].join(','),
   cafe: [
     'radial-gradient(ellipse 40% 30% at 50% 0%, #ffd9a055 0, transparent 70%)',

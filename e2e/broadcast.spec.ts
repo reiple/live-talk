@@ -25,7 +25,7 @@ async function open(page: Page, script?: object, settings: object = MANUAL) {
     }
   }, settings);
   if (script) await page.route('**/scripts/demo.json', (r) => r.fulfill({ json: script }));
-  await page.goto('/');
+  await page.goto('/?script=demo');
 }
 
 async function start(page: Page, script?: object, settings?: object) {

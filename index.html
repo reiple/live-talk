@@ -39,6 +39,8 @@
       </header>
 
       <nav class="sidebar" id="sidebar" aria-label="채널 목록">
+        <h3 class="bc-nav">라이브 방송</h3>
+        <ul class="bc-nav" id="bc-list"></ul>
         <h3>팔로잉 채널</h3>
         <ul id="follow-list"></ul>
         <h3>추천 채널</h3>
@@ -46,6 +48,7 @@
       </nav>
 
       <main class="main">
+        <section class="home-page" id="home" hidden aria-label="방송 목록"></section>
         <section class="player" id="player">
           <div class="stage-wrap" id="stage-wrap">
             <div class="stage" id="stage">

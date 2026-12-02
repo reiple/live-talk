@@ -2,6 +2,7 @@ import './styles/base.css';
 import './styles/layout.css';
 import './styles/stage.css';
 import './styles/chat.css';
+import './styles/home.css';
 
 import { SoundManager } from './audio/SoundManager';
 import { BotChat } from './chat/BotChat';
@@ -16,12 +17,15 @@ import { AiClient } from './ai/AiClient';
 import { VoicePlayer } from './audio/Voice';
 import { parseMetaInput } from './meta';
 import { FreeTalk } from './ai/FreeTalk';
+import { loadBroadcastConfig, loadBroadcasts, pickLive, renderBroadcastNav, renderHome, type Broadcast } from './home';
 import { ME, parseVoteText, percent, VotePanel } from './vote/VotePanel';
 import { $, Gate, fmtNum, fmtTime, h, nameColor, rand, randInt, reducedMotion, store } from './util';
 
 const params = new URLSearchParams(location.search);
-const SCRIPT_NAME = (params.get('script') ?? 'demo').replace(/[^\w-]/g, '') || 'demo';
-const SCRIPT_URL = `${import.meta.env.BASE_URL}scripts/${SCRIPT_NAME}.json`;
+/** 주소로 지정한 방송 (?script=). 선택 기능이 꺼져 있어도 운영·테스트용으로 쓸 수 있다 */
+const PARAM_SCRIPT = (params.get('script') ?? '').replace(/[^\w-]/g, '') || null;
+/** 지금 틀고 있는 방송 id (boot 에서 정해진다) */
+let SCRIPT_NAME = PARAM_SCRIPT ?? 'demo';
 
 /* ---------------- 설정 ---------------- */
 interface Settings extends DialogueSettings {
@@ -50,7 +54,15 @@ const saveSettings = () => store.set('lt.settings', settings);
 /* ---------------- 부트스트랩 ---------------- */
 async function boot() {
   if (params.get('view') === 'chat') return bootChatPopout();
+  const cfg = await loadBroadcastConfig();
+  // 방송 선택 기능(selectable)이 켜져 있으면 목록을 읽고, ?script= 이 없을 때 선택 화면(홈)을 보여 준다
+  const broadcasts = cfg.selectable ? loadBroadcasts(cfg.broadcasts) : null;
+  document.body.classList.toggle('can-select', cfg.selectable);
+  if (broadcasts && !PARAM_SCRIPT) return bootHome(broadcasts);
+  // 꺼져 있으면(기본) 라이브만: 목록 중 하나를 무작위로 튼다
+  if (!PARAM_SCRIPT) SCRIPT_NAME = pickLive(cfg.broadcasts);
 
+  const SCRIPT_URL = `${import.meta.env.BASE_URL}scripts/${SCRIPT_NAME}.json`;
   const file: ScriptFile = await fetch(SCRIPT_URL).then((r) => {
     if (!r.ok) throw new Error(`스크립트를 불러오지 못했습니다: ${SCRIPT_URL}`);
     return r.json();
@@ -210,6 +222,7 @@ async function boot() {
     if (runner.state === 'running') follow('시청자(나)', kind);
   });
   renderSidebar();
+  if (broadcasts) void broadcasts.then((list) => renderBroadcastNav(list, SCRIPT_NAME));
 
   const elapsedEls = [$('#ctl-elapsed'), $('#ch-elapsed')];
   const viewerEls = [$('#hud-viewers'), $('#ch-viewers')];
@@ -567,6 +580,19 @@ function setupChatBridge(chat: ChatPanel) {
   window.addEventListener('pagehide', () => bridge.postMessage({ type: 'main-bye' } satisfies BridgeMessage));
 }
 
+/** 홈: 방송(시나리오) 선택 화면 */
+async function bootHome(broadcasts: Promise<Broadcast[]>) {
+  document.body.classList.add('home');
+  document.title = 'Live Talk';
+  renderSidebar();
+  const list = await broadcasts;
+  const root = $('#home');
+  root.hidden = false;
+  renderHome(root, list);
+  renderBroadcastNav(list);
+  $('#menu-btn').addEventListener('click', () => document.body.classList.toggle('nav-open'));
+}
+
 /** ?view=chat : 채팅만 보여 주는 새 창 */
 function bootChatPopout() {
   document.body.classList.add('popout');
@@ -807,7 +833,6 @@ function renderInfo(file: ScriptFile, color: string, onAction: (kind: 'follow' |
 
 function renderSidebar() {
   const follow = [
-    ['똑똑이', '과학/기술', 1342, true],
     ['밤하늘라디오', '음악', 512, true],
     ['픽셀공방', '게임', 0, false],
     ['요리하는곰', '요리', 0, false],

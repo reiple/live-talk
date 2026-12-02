@@ -1,0 +1,4 @@
+{
+  "selectable": false,
+  "broadcasts": ["demo", "vacuum", "pump", "safety"]
+}
