@@ -807,7 +807,7 @@ function renderInfo(file: ScriptFile, color: string, onAction: (kind: 'follow' |
 
 function renderSidebar() {
   const follow = [
-    ['하루', '저스트 채팅', 1342, true],
+    ['똑똑이', '과학/기술', 1342, true],
     ['밤하늘라디오', '음악', 512, true],
     ['픽셀공방', '게임', 0, false],
     ['요리하는곰', '요리', 0, false],

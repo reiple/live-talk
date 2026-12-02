@@ -70,6 +70,12 @@ describe('sanitizeReply', () => {
     expect(sanitizeReply('<think>음...</think>\n```json\n{"expr":"smile","text":"안녕!"}\n```')).toEqual({ expr: 'smile', text: '안녕!' });
   });
 
+  it('섞여 나온 한자·가나를 지운다', () => {
+    expect(sanitizeReply('{"expr":"smile","text":"궁금한 점随时 물어보세요!"}').text).toBe('궁금한 점 물어보세요!');
+    expect(sanitizeReply('{"expr":"smile","text":"안전히作業하세요。 확인해요ね!"}').text).toBe('안전히 하세요. 확인해요!');
+    expect(() => sanitizeReply('{"expr":"smile","text":"随时"}')).toThrow();
+  });
+
   it('모르는 표정은 normal, 이모지/줄바꿈/대사 태그 제거, 금칙어 마스킹', () => {
     const r = sanitizeReply('{"expr":"dance","text":"좋아 😏\\n{red}시발{/red} 진짜"}');
     expect(r).toEqual({ expr: 'normal', text: '좋아 red**/red 진짜' });

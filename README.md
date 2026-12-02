@@ -84,10 +84,10 @@ Docker 없이 api 서버만 실행할 수도 있습니다 (Node 24 이상, 의�
 
 ```json
 "ai": {
-  "persona": "너는 라이브 방송 중인 버튜버 \"하루\"다. …",
-  "examples": [{ "chat": "하루야 안녕!", "expr": "smile", "reply": "안녕~ 와 줘서 고마워!" }],
-  "fallback": ["앗, 채팅을 놓쳤다! 다시 한번만 말해 줄래?"],
-  "idle": ["채팅이 조용하네~ 다들 오늘 저녁 뭐 먹었어?"]
+  "persona": "너는 반도체 설비엔지니어 대상으로 방송하는 로봇 버튜버 \"똑똑이\"다. …",
+  "examples": [{ "chat": "ROR 체크가 뭐예요?", "expr": "thinking", "reply": "챔버를 격리하고 압력 상승률을 보는 거예요!" }],
+  "fallback": ["앗, 채팅을 놓쳤어요! 한 번만 다시 말씀해 주실래요?"],
+  "idle": ["채팅이 조용하네요~ 요즘 제일 자주 뜨는 알람이 뭐예요?"]
 }
 ```
 ```json
@@ -126,7 +126,7 @@ docker compose stop tts        # 음성 끄기 (브라우저는 효과음으로 
 - 캐릭터별 목소리는 스크립트에서 지정합니다 (`voice`: TTS 목소리 이름, `speed`: 0.5~2).
 
 ```json
-"characters": { "host": { "name": "하루", "tts": { "voice": "KR", "speed": 1.1 } } }
+"characters": { "host": { "name": "똑똑이", "tts": { "voice": "KR", "speed": 1.05 } } }
 ```
 
 | 설정 | 기본값 |
@@ -174,9 +174,9 @@ docker compose stop tts        # 음성 끄기 (브라우저는 효과음으로 
 ### 시청자 투표
 
 ```json
-{ "cmd": "vote", "question": "케이크를 먹은 범인은?", "seconds": 15, "options": [
-  { "text": "매니저", "jump": "v_manager", "weight": 3 },
-  { "text": "고양이", "jump": "v_cat" }
+{ "cmd": "vote", "question": "PM 후 파티클 급증, 원인은?", "seconds": 15, "options": [
+  { "text": "시즈닝 부족", "jump": "v_season", "weight": 3 },
+  { "text": "진공 리크", "jump": "v_leak" }
 ] }
 ```
 
@@ -194,28 +194,28 @@ docker compose stop tts        # 음성 끄기 (브라우저는 효과음으로 
 ### 채팅 이모티콘
 
 채팅에 `:이름:` 으로 입력하거나 입력창 왼쪽 버튼으로 고릅니다.
-`하루웃음` `하루놀람` `하루눈물` `하루화남` `하트` `케이크` `ㅋㅋ` `박수` — 모두 `src/chat/emotes.ts` 에 코드로 그린 오리지널 SVG입니다.
+`똑똑웃음` `똑똑놀람` `똑똑눈물` `똑똑화남` `하트` `웨이퍼` `ㅋㅋ` `박수` — 모두 `src/chat/emotes.ts` 에 코드로 그린 오리지널 SVG입니다.
 
 ### 캐릭터 이미지 교체
 
-데모 방송의 하루는 **3D 리그 로봇**(`public/models/robot.glb`, [reiple/robot-rig-1](https://github.com/reiple/robot-rig-1)의 Blender 리그)입니다. 캐릭터 정의에 `model`(glTF/GLB 경로)을 넣으면 three.js 로 그리며, 표정은 셰이프키(`blink_L/R`, `eyeSmile`, `mouthOpen`, `smile`, `pucker`, `browUp/Down`)와 뼈(`hips`·`chest`·`neck`·`head`, 팔, `antenna`, `eye_L/R`)로 만듭니다.
+데모 방송의 똑똑이는 **3D 리그 로봇**(`public/models/robot.glb`, [reiple/robot-rig-1](https://github.com/reiple/robot-rig-1)의 Blender 리그)입니다. 캐릭터 정의에 `model`(glTF/GLB 경로)을 넣으면 three.js 로 그리며, 표정은 셰이프키(`blink_L/R`, `eyeSmile`, `mouthOpen`, `smile`, `pucker`, `browUp/Down`)와 뼈(`hips`·`chest`·`neck`·`head`, 팔, `antenna`, `eye_L/R`)로 만듭니다.
 
 - 음성 볼륨에 맞춰 입이 열리고 가슴 그릴이 빛나며, 고개·시선이 마우스를 따라옵니다. 안테나와 팔은 스프링으로 흔들립니다.
 - 표정별 리그 값은 `src/stage/rigPose.ts` 에서 조정합니다. 같은 뼈·셰이프키 이름을 가진 다른 모델로 바꿔 끼울 수 있습니다.
 - three.js 는 `model` 캐릭터가 있을 때만 따로 불러옵니다. WebGL 이 없거나 모델을 못 불러오면 `sprites` 또는 코드로 그린 캐릭터(`palette`)로 대신합니다.
 
 ```json
-"host": { "name": "하루", "model": "/models/robot.glb", "palette": { "hair": "#45d6b5" } }
+"host": { "name": "똑똑이", "model": "/models/robot.glb", "palette": { "hair": "#4f7f8c" } }
 ```
 
 `model` 이 없으면 코드로 그린 임시 캐릭터를 씁니다. 표정별 이미지를 넣으려면 캐릭터 정의에 `sprites`를 추가하세요 (입 닫힘, 입 열림 순서).
 
 ```json
 "host": {
-  "name": "하루",
+  "name": "똑똑이",
   "sprites": {
-    "normal": ["/chars/haru_normal_0.png", "/chars/haru_normal_1.png"],
-    "smile":  ["/chars/haru_smile_0.png",  "/chars/haru_smile_1.png"]
+    "normal": ["/chars/ddok_normal_0.png", "/chars/ddok_normal_1.png"],
+    "smile":  ["/chars/ddok_smile_0.png",  "/chars/ddok_smile_1.png"]
   }
 }
 ```

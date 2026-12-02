@@ -4,43 +4,57 @@
  * SVG 이미지 안에서는 웹폰트를 쓸 수 없으므로 글자도 path 로 그린다.
  */
 
+/** 똑똑이 얼굴: 안테나 + 둥근 사각 머리 + 빨간 귀 + 빛나는 눈(눈은 표정마다 그린다) */
 const FACE = (inner: string) => `
-  <circle cx="32" cy="35" r="25" fill="#f7dccb"/>
-  <path d="M8 34 C5 8 59 8 56 34 L51 22 L45 30 L39 17 L32 28 L25 17 L19 30 L13 22 Z" fill="#45d6b5"/>
+  <path d="M32 6 V14" stroke="#3a4148" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="32" cy="6" r="4" fill="#d9483b"/>
+  <rect x="2" y="26" width="8" height="18" rx="3" fill="#d9483b"/>
+  <rect x="54" y="26" width="8" height="18" rx="3" fill="#d9483b"/>
+  <rect x="7" y="14" width="50" height="44" rx="10" fill="#3f6773"/>
+  <rect x="7" y="14" width="50" height="8" rx="4" fill="#4f7f8c"/>
   ${inner}`;
 
-const BLUSH = '<ellipse cx="17" cy="44" rx="5" ry="3" fill="#ff8fa3" opacity=".6"/><ellipse cx="47" cy="44" rx="5" ry="3" fill="#ff8fa3" opacity=".6"/>';
+const EYE = '#ffd9a0';
+const GLOW = '#ff9b3d';
 const INK = '#1d2238';
-const MOUTH = '#8a3846';
+/** 이빨 모양 입 (닫힘) */
+const TEETH = (y: number) =>
+  `<rect x="20" y="${y}" width="24" height="9" rx="2" fill="${INK}"/><path d="M21 ${y + 4.5} H43 M26 ${y + 1} V${y + 8} M32 ${y + 1} V${y + 8} M38 ${y + 1} V${y + 8}" stroke="#f4efe2" stroke-width="2.4"/>`;
+const ROUND_EYES = (r: number) =>
+  `<circle cx="22" cy="34" r="${r + 2}" fill="${GLOW}" opacity=".45"/><circle cx="42" cy="34" r="${r + 2}" fill="${GLOW}" opacity=".45"/>
+   <circle cx="22" cy="34" r="${r}" fill="${EYE}"/><circle cx="42" cy="34" r="${r}" fill="${EYE}"/>`;
 
 const SVGS: Record<string, string> = {
-  하루웃음: FACE(`
-    <path d="M17 38 Q22 31 27 38 M37 38 Q42 31 47 38" fill="none" stroke="${INK}" stroke-width="3" stroke-linecap="round"/>
-    <path d="M24 46 Q32 57 40 46 Z" fill="${MOUTH}"/>${BLUSH}`),
-  하루놀람: FACE(`
-    <circle cx="22" cy="38" r="4.5" fill="${INK}"/><circle cx="42" cy="38" r="4.5" fill="${INK}"/>
-    <circle cx="20.5" cy="36.5" r="1.5" fill="#fff"/><circle cx="40.5" cy="36.5" r="1.5" fill="#fff"/>
-    <ellipse cx="32" cy="50" rx="5" ry="6" fill="${MOUTH}"/>
-    <path d="M52 16 Q57 24 54 28 Q49 30 49 25 Q49 21 52 16Z" fill="#a8dcff"/>`),
-  하루눈물: FACE(`
-    <path d="M16 40 L27 37 M37 37 L48 40" fill="none" stroke="${INK}" stroke-width="3" stroke-linecap="round"/>
-    <path d="M20 42 Q17 52 21 56 Q25 52 22 42Z M44 42 Q41 52 45 56 Q49 52 46 42Z" fill="#7cc8ff"/>
-    <path d="M25 52 Q32 46 39 52" fill="none" stroke="${MOUTH}" stroke-width="3" stroke-linecap="round"/>`),
-  하루화남: FACE(`
-    <path d="M16 31 L27 35 M48 31 L37 35" stroke="${INK}" stroke-width="3" stroke-linecap="round"/>
-    <circle cx="22" cy="40" r="3.5" fill="${INK}"/><circle cx="42" cy="40" r="3.5" fill="${INK}"/>
-    <path d="M25 52 Q32 47 39 52" fill="none" stroke="${MOUTH}" stroke-width="3" stroke-linecap="round"/>
-    <path d="M47 12 l4 4 m0 -4 l-4 4 M52 9 l3 3" stroke="#ff5d5d" stroke-width="3" stroke-linecap="round"/>`),
+  똑똑웃음: FACE(`
+    <path d="M16 36 Q22 28 28 36 M36 36 Q42 28 48 36" fill="none" stroke="${EYE}" stroke-width="4" stroke-linecap="round"/>
+    <path d="M20 44 Q32 56 44 44 Z" fill="${INK}"/><path d="M23 46 H41" stroke="#f4efe2" stroke-width="2.4"/>`),
+  똑똑놀람: FACE(`
+    ${ROUND_EYES(6)}
+    <rect x="25" y="44" width="14" height="10" rx="4" fill="${INK}"/>
+    <path d="M58 10 Q62 17 60 21 Q56 23 55 19 Q55 15 58 10Z" fill="#a8dcff"/>`),
+  똑똑눈물: FACE(`
+    <path d="M15 31 L28 29 M36 29 L49 31" stroke="${INK}" stroke-width="3" stroke-linecap="round"/>
+    ${ROUND_EYES(4)}
+    <path d="M20 40 Q17 50 21 54 Q25 50 22 40Z M44 40 Q41 50 45 54 Q49 50 46 40Z" fill="#7cc8ff"/>
+    <path d="M25 51 Q32 45 39 51" fill="none" stroke="${INK}" stroke-width="3" stroke-linecap="round"/>`),
+  똑똑화남: FACE(`
+    <path d="M14 26 L28 31 M50 26 L36 31" stroke="${INK}" stroke-width="3.5" stroke-linecap="round"/>
+    ${ROUND_EYES(4)}
+    ${TEETH(45)}
+    <path d="M50 4 l4 4 m0 -4 l-4 4 M57 1 l3 3" stroke="#ff5d5d" stroke-width="3" stroke-linecap="round"/>`),
   하트: `
     <path d="M32 56 C10 41 4 28 11 18 C18 9 29 12 32 21 C35 12 46 9 53 18 C60 28 54 41 32 56Z" fill="#ff5c8a"/>
     <ellipse cx="20" cy="22" rx="5" ry="3" fill="#fff" opacity=".55" transform="rotate(-35 20 22)"/>`,
-  케이크: `
-    <path d="M6 40 L58 40 L58 56 L6 56Z" fill="#f3d3a4"/>
-    <path d="M6 46 L58 46 L58 49 L6 49Z" fill="#ff9fb2"/>
-    <path d="M6 40 L46 20 L58 40Z" fill="#fffaf2"/>
-    <path d="M6 40 Q12 44 18 40 Q24 44 30 40 Q36 44 42 40 Q48 44 58 40" fill="none" stroke="#fffaf2" stroke-width="4"/>
-    <circle cx="46" cy="18" r="8" fill="#ff4d5e"/>
-    <path d="M42 11 L46 14 L50 11" fill="none" stroke="#3fbf6a" stroke-width="3" stroke-linecap="round"/>`,
+  웨이퍼: `
+    <circle cx="32" cy="32" r="27" fill="#b9c3d6"/>
+    <circle cx="32" cy="32" r="24" fill="#7d8db3"/>
+    <path d="M29 5 H35 V8 H29Z" fill="#2a3350"/>
+    <g fill="#9fd8ff" opacity=".85">
+      <rect x="16" y="16" width="9" height="9" rx="1"/><rect x="27.5" y="16" width="9" height="9" rx="1"/><rect x="39" y="16" width="9" height="9" rx="1"/>
+      <rect x="16" y="27.5" width="9" height="9" rx="1"/><rect x="27.5" y="27.5" width="9" height="9" rx="1"/><rect x="39" y="27.5" width="9" height="9" rx="1"/>
+      <rect x="16" y="39" width="9" height="9" rx="1"/><rect x="27.5" y="39" width="9" height="9" rx="1"/><rect x="39" y="39" width="9" height="9" rx="1"/>
+    </g>
+    <path d="M14 20 Q22 10 34 9" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".6"/>`,
   ㅋㅋ: `
     <rect x="4" y="12" width="56" height="40" rx="12" fill="#ffd84d"/>
     <path d="M18 52 L14 60 L26 52Z" fill="#ffd84d"/>

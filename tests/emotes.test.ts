@@ -3,10 +3,10 @@ import { EMOTE_NAMES, emoteUrl, splitEmotes } from '../src/chat/emotes';
 
 describe('splitEmotes', () => {
   it('splits known codes into emote segments', () => {
-    expect(splitEmotes('하루 :하트: 귀여워')).toEqual([
-      { type: 'text', text: '하루 ' },
+    expect(splitEmotes('똑똑이 :하트: 최고')).toEqual([
+      { type: 'text', text: '똑똑이 ' },
       { type: 'emote', name: '하트' },
-      { type: 'text', text: ' 귀여워' },
+      { type: 'text', text: ' 최고' },
     ]);
   });
 
@@ -15,9 +15,9 @@ describe('splitEmotes', () => {
   });
 
   it('handles adjacent and overlapping colons', () => {
-    expect(splitEmotes(':하트::케이크:')).toEqual([
+    expect(splitEmotes(':하트::웨이퍼:')).toEqual([
       { type: 'emote', name: '하트' },
-      { type: 'emote', name: '케이크' },
+      { type: 'emote', name: '웨이퍼' },
     ]);
     expect(splitEmotes('a:b:하트:')).toEqual([
       { type: 'text', text: 'a:b' },
