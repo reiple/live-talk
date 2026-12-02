@@ -25,7 +25,7 @@ async function open(page: Page, script?: object, settings: object = MANUAL) {
     }
   }, settings);
   if (script) await page.route('**/scripts/demo.json', (r) => r.fulfill({ json: script }));
-  await page.goto('/');
+  await page.goto('/?script=demo');
 }
 
 async function start(page: Page, script?: object, settings?: object) {
@@ -366,37 +366,10 @@ test('컨트롤 바가 보일 때 대사창이 올라가서 자막이 가려지�
   expect(lastChar.y + lastChar.height).toBeLessThanOrEqual(ctlButton.y);
 });
 
-test('팔로우 버튼 → 화면 알림 + 이벤트 트리거로 감사 대사', async ({ page }) => {
-  await start(
-    page,
-    fixture(
-      [
-        { cmd: 'say', who: 'host', text: '본편' },
-        { cmd: 'say', who: 'host', text: '본편 끝' },
-        { cmd: 'end' },
-        { cmd: 'label', name: 'thanks' },
-        { cmd: 'say', who: 'host', text: '$user님 팔로우 고마워!' },
-        { cmd: 'return' },
-      ],
-      { triggers: [{ event: 'follow', call: 'thanks' }] },
-    ),
-  );
-  await typed(page);
-  await page.locator('#btn-follow').click();
-  await expect(page.locator('#btn-follow')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.alert-follow')).toContainText('팔로우했어요');
-  await expect(page.locator('#chat-list')).toContainText('시청자(나) 님이 팔로우했습니다.');
-  await stage(page).click();
-  await expect(text(page)).toHaveText('시청자(나)님 팔로우 고마워!');
-});
-
-test('구독 버튼 → 구독 알림, 상태가 유지된다', async ({ page }) => {
+test('방송 정보에 팔로우·구독 버튼과 팔로잉 목록이 없다', async ({ page }) => {
   await start(page, fixture([{ cmd: 'say', who: 'host', text: '대기' }]));
-  await page.locator('#btn-sub').click();
-  await expect(page.locator('.alert-subscribe')).toBeVisible();
-  await expect(page.locator('#btn-sub')).toHaveText('♛ 구독 중');
-  await page.reload();
-  await expect(page.locator('#btn-sub')).toHaveText('♛ 구독 중');
+  for (const sel of ['#btn-follow', '#btn-sub', '#follow-list', '#adm-follow', '#adm-sub'])
+    await expect(page.locator(sel), sel).toHaveCount(0);
 });
 
 test('banner 명령으로 방송 제목 배너가 나온다', async ({ page }) => {
@@ -684,7 +657,7 @@ test('자유 대화: 운영 패널에서 시작할 수 있다', async ({ page })
 });
 
 /* ------------------------------------------------------------------ */
-/* 정리 묶음: AI 대기 화면, 채팅 설정(CHT-08), 채널 소개(INF-05), 방송 정보 편집(ADM-04) */
+/* 정리 묶음: AI 대기 화면, 채팅 설정(CHT-08), 방송 정보 편집(ADM-04) */
 /* ------------------------------------------------------------------ */
 
 test('자유 대화: 대답을 기다리는 동안 대사창에 생각 중 표시', async ({ page }) => {
@@ -763,39 +736,38 @@ test('채팅 새 창: 지난 채팅과 새 채팅이 보이고, 새 창에서 �
   await expect(page.locator('body')).not.toHaveClass(/chat-off/);
 });
 
-test('채널 소개: 접힌 상태에서 더보기로 일정과 링크를 펼친다', async ({ page }) => {
+test('방송 정보: 채널 소개는 없고, 제목과 카테고리 줄은 한 줄로 두고 긴 글은 … 로 줄인다', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const title = '【설비 라이브】 아주 긴 방송 제목이 들어가서 한 줄을 넘치는 경우를 확인합니다';
+  const category = '아주 긴 카테고리 이름이 들어가서 한 줄을 넘치는 경우를 확인합니다';
   await start(
     page,
-    fixture([{ cmd: 'say', who: 'host', text: '대기' }], {
-      meta: {
-        title: 't',
-        channel: 'c',
-        about: {
-          intro: '채널 소개 문구입니다.',
-          schedule: ['월 9시'],
-          links: [
-            { label: '공식 링크', url: 'https://example.com/' },
-            { label: '위험 링크', url: 'javascript:alert(1)' },
-          ],
-        },
-      },
-    }),
+    fixture([{ cmd: 'say', who: 'host', text: '대기' }], { meta: { title, channel: 'c', category } }),
   );
-  const about = page.locator('#about');
-  await expect(about).toBeVisible();
-  await expect(about.locator('.about-intro')).toHaveText('채널 소개 문구입니다.');
-  await expect(about.locator('.about-schedule')).toBeHidden();
-  await about.locator('.about-toggle').click();
-  await expect(about.locator('.about-toggle')).toHaveAttribute('aria-expanded', 'true');
-  await expect(about.locator('.about-schedule')).toContainText('월 9시');
-  await expect(about.locator('a')).toHaveCount(1);
-  await expect(about.locator('a')).toHaveAttribute('href', 'https://example.com/');
-  await expect(about.locator('a')).toHaveAttribute('rel', 'noopener noreferrer');
-});
-
-test('채널 소개가 없으면 영역이 숨겨진다', async ({ page }) => {
-  await start(page, fixture([{ cmd: 'say', who: 'host', text: '대기' }]));
-  await expect(page.locator('#about')).toBeHidden();
+  await expect(page.locator('#about')).toHaveCount(0);
+  const sub = page.locator('.ch-sub');
+  await expect(page.locator('#ch-cat')).toHaveText(category);
+  const m = await sub.evaluate((el) => {
+    const cat = el.querySelector<HTMLElement>('#ch-cat')!;
+    const tops = [...el.children].filter((c) => (c as HTMLElement).offsetWidth).map((c) => (c as HTMLElement).offsetTop);
+    return {
+      oneLine: new Set(tops).size === 1,
+      overflow: el.scrollWidth > el.clientWidth + 1,
+      catCut: cat.scrollWidth > cat.clientWidth,
+      ellipsis: getComputedStyle(cat).textOverflow,
+    };
+  });
+  expect(m).toEqual({ oneLine: true, overflow: false, catCut: true, ellipsis: 'ellipsis' });
+  const t = await page.locator('#stream-title').evaluate((el) => ({
+    oneLine: el.clientHeight < parseFloat(getComputedStyle(el).lineHeight) * 1.5,
+    cut: el.scrollWidth > el.clientWidth,
+    ellipsis: getComputedStyle(el).textOverflow,
+    tip: el.getAttribute('title'),
+  }));
+  expect(t).toEqual({ oneLine: true, cut: true, ellipsis: 'ellipsis', tip: title });
+  // 시청자 수는 줄이지 않는다
+  const v = await page.locator('#ch-viewers').evaluate((el) => el.scrollWidth <= el.clientWidth);
+  expect(v).toBe(true);
 });
 
 test('운영 패널: 방송 정보를 바꾸면 제목·카테고리·태그·배너에 반영된다', async ({ page }) => {
@@ -820,20 +792,11 @@ test('운영 패널: 방송 정보를 바꾸면 제목·카테고리·태그·�
 /* 채팅 접기/펼치기 버튼 위치                                              */
 /* ------------------------------------------------------------------ */
 
-/** 버튼 한가운데를 실제로 누를 수 있는지 (다른 요소에 가려지지 않았는지) */
-const notCovered = (page: Page, selector: string) =>
-  page.evaluate((sel) => {
-    const el = document.querySelector(sel)!;
-    const r = el.getBoundingClientRect();
-    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    return !!hit && (hit === el || el.contains(hit));
-  }, selector);
-
 for (const vp of [
   { name: '데스크톱', width: 1440, height: 860 },
   { name: '좁은 데스크톱', width: 1000, height: 700 },
 ]) {
-  test(`채팅을 접어도 방송 정보 버튼이 가려지지 않고, 플레이어 컨트롤에서 다시 펼칠 수 있다 (${vp.name})`, async ({ page }) => {
+  test(`채팅을 접으면 플레이어 컨트롤에서 다시 펼칠 수 있다 (${vp.name})`, async ({ page }) => {
     await page.setViewportSize({ width: vp.width, height: vp.height });
     await start(page, fixture([{ cmd: 'say', who: 'host', text: '대기' }]));
     const openBtn = page.locator('#chat-open');
@@ -845,11 +808,6 @@ for (const vp of [
     await expect(page.locator('#controls #chat-open')).toHaveCount(1);
     await stage(page).hover();
     await expect(openBtn).toBeVisible();
-
-    for (const sel of ['#btn-follow', '#btn-sub']) {
-      await page.locator(sel).scrollIntoViewIfNeeded();
-      expect(await notCovered(page, sel), `${sel} 가 가려짐`).toBe(true);
-    }
 
     await stage(page).hover();
     await openBtn.click();

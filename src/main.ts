@@ -2,6 +2,7 @@ import './styles/base.css';
 import './styles/layout.css';
 import './styles/stage.css';
 import './styles/chat.css';
+import './styles/home.css';
 
 import { SoundManager } from './audio/SoundManager';
 import { BotChat } from './chat/BotChat';
@@ -16,12 +17,15 @@ import { AiClient } from './ai/AiClient';
 import { VoicePlayer } from './audio/Voice';
 import { parseMetaInput } from './meta';
 import { FreeTalk } from './ai/FreeTalk';
+import { loadBroadcastConfig, loadBroadcasts, pickLive, renderBroadcastNav, renderHome, type Broadcast } from './home';
 import { ME, parseVoteText, percent, VotePanel } from './vote/VotePanel';
 import { $, Gate, fmtNum, fmtTime, h, nameColor, rand, randInt, reducedMotion, store } from './util';
 
 const params = new URLSearchParams(location.search);
-const SCRIPT_NAME = (params.get('script') ?? 'demo').replace(/[^\w-]/g, '') || 'demo';
-const SCRIPT_URL = `${import.meta.env.BASE_URL}scripts/${SCRIPT_NAME}.json`;
+/** 주소로 지정한 방송 (?script=). 선택 기능이 꺼져 있어도 운영·테스트용으로 쓸 수 있다 */
+const PARAM_SCRIPT = (params.get('script') ?? '').replace(/[^\w-]/g, '') || null;
+/** 지금 틀고 있는 방송 id (boot 에서 정해진다) */
+let SCRIPT_NAME = PARAM_SCRIPT ?? 'demo';
 
 /* ---------------- 설정 ---------------- */
 interface Settings extends DialogueSettings {
@@ -50,7 +54,15 @@ const saveSettings = () => store.set('lt.settings', settings);
 /* ---------------- 부트스트랩 ---------------- */
 async function boot() {
   if (params.get('view') === 'chat') return bootChatPopout();
+  const cfg = await loadBroadcastConfig();
+  // 방송 선택 기능(selectable)이 켜져 있으면 목록을 읽고, ?script= 이 없을 때 선택 화면(홈)을 보여 준다
+  const broadcasts = cfg.selectable ? loadBroadcasts(cfg.broadcasts) : null;
+  document.body.classList.toggle('can-select', cfg.selectable);
+  if (broadcasts && !PARAM_SCRIPT) return bootHome(broadcasts);
+  // 꺼져 있으면(기본) 라이브만: 목록 중 하나를 무작위로 튼다
+  if (!PARAM_SCRIPT) SCRIPT_NAME = pickLive(cfg.broadcasts);
 
+  const SCRIPT_URL = `${import.meta.env.BASE_URL}scripts/${SCRIPT_NAME}.json`;
   const file: ScriptFile = await fetch(SCRIPT_URL).then((r) => {
     if (!r.ok) throw new Error(`스크립트를 불러오지 못했습니다: ${SCRIPT_URL}`);
     return r.json();
@@ -71,7 +83,7 @@ async function boot() {
 
   const stats = { viewers: randInt(1180, 1460), startedAt: 0 };
 
-  /* ---- 이벤트 트리거 (채팅 키워드 / 팔로우·구독·후원) ---- */
+  /* ---- 이벤트 트리거 (채팅 키워드 / 후원) ---- */
   const cooldowns = new Map<Trigger, number>();
   const fire = (match: (t: Trigger) => boolean, vars: Record<string, string>) => {
     // 자유 대화 중에는 스크립트 반응 대신 AI 가 직접 대답한다
@@ -93,21 +105,12 @@ async function boot() {
     if (react) fire((t) => t.event === 'donation', { user, amount: fmtNum(amount) });
     if (react) freetalk.offer({ user, text, donation: amount });
   };
-  const follow = (user: string, kind: 'follow' | 'subscribe') => {
-    stage.alert(kind, user);
-    chat.add({ user: '', text: `${user} 님이 ${kind === 'follow' ? '팔로우' : '구독'}했습니다.`, system: true });
-    sound.sfx(kind === 'follow' ? 'pop' : 'chime');
-    stats.viewers += randInt(1, 4);
-    fire((t) => t.event === kind, { user });
-    freetalk.offer({ user, text: kind === 'follow' ? '방금 팔로우했어요' : '방금 구독했어요', event: true });
-  };
   const bots = new BotChat(
     (m) => {
       chat.add(m);
       freetalk.offer({ user: m.user, text: m.text });
     },
     donate,
-    follow,
   );
 
   /* ---- AI 자유 대화 (SCR-06) ---- */
@@ -206,10 +209,9 @@ async function boot() {
   });
 
   /* ---- 방송 정보 ---- */
-  renderInfo(file, host?.palette?.hair ?? '#45d6b5', (kind) => {
-    if (runner.state === 'running') follow('시청자(나)', kind);
-  });
+  renderInfo(file, host?.palette?.hair ?? '#45d6b5');
   renderSidebar();
+  if (broadcasts) void broadcasts.then((list) => renderBroadcastNav(list, SCRIPT_NAME));
 
   const elapsedEls = [$('#ctl-elapsed'), $('#ch-elapsed')];
   const viewerEls = [$('#hud-viewers'), $('#ch-viewers')];
@@ -243,7 +245,7 @@ async function boot() {
   });
 
   setupPlayer({ gate, sound, dialogue, stage, chars, runner, vote, voice, startBroadcast });
-  setupAdmin({ runner, gate, dialogue, chars, stage, chat, vote, ai, voice, freetalk, hostId, file, donate, follow, startBroadcast });
+  setupAdmin({ runner, gate, dialogue, chars, stage, chat, vote, ai, voice, freetalk, hostId, file, donate, startBroadcast });
 }
 
 /* ================================================================== */
@@ -567,6 +569,19 @@ function setupChatBridge(chat: ChatPanel) {
   window.addEventListener('pagehide', () => bridge.postMessage({ type: 'main-bye' } satisfies BridgeMessage));
 }
 
+/** 홈: 방송(시나리오) 선택 화면 */
+async function bootHome(broadcasts: Promise<Broadcast[]>) {
+  document.body.classList.add('home');
+  document.title = 'Live Talk';
+  renderSidebar();
+  const list = await broadcasts;
+  const root = $('#home');
+  root.hidden = false;
+  renderHome(root, list);
+  renderBroadcastNav(list);
+  $('#menu-btn').addEventListener('click', () => document.body.classList.toggle('nav-open'));
+}
+
 /** ?view=chat : 채팅만 보여 주는 새 창 */
 function bootChatPopout() {
   document.body.classList.add('popout');
@@ -613,7 +628,6 @@ function setupAdmin(x: {
   hostId: string;
   file: ScriptFile;
   donate: (u: string, a: number, t: string) => void;
-  follow: (u: string, kind: 'follow' | 'subscribe') => void;
   startBroadcast: () => void;
 }) {
   const panel = $('#admin');
@@ -652,8 +666,6 @@ function setupAdmin(x: {
     b.addEventListener('click', () => x.stage.effect(b.dataset.fx as 'shake' | 'flash' | 'cutin', '잠깐!')),
   );
   $('#adm-donate').addEventListener('click', () => x.donate('테스트후원자', 3000, '운영 패널 후원 테스트!'));
-  $('#adm-follow').addEventListener('click', () => x.follow('테스트팔로워', 'follow'));
-  $('#adm-sub').addEventListener('click', () => x.follow('테스트구독자', 'subscribe'));
   $('#adm-vote-close').addEventListener('click', () => x.vote.close());
 
   // 방송 정보 편집 (ADM-04)
@@ -734,90 +746,30 @@ function setupAdmin(x: {
 function renderMeta(m: ScriptFile['meta']) {
   document.title = `${m.channel} - ${m.title} | Live Talk`;
   $('#stream-title').textContent = m.title;
+  // 제목은 한 줄로 줄여 보여 주므로 전체 제목은 툴팁으로
+  $('#stream-title').title = m.title;
   $('#ch-cat').textContent = m.category ?? '';
   const tags = $('#ch-tags');
   tags.textContent = '';
   for (const t of m.tags ?? []) tags.append(h('span', 'tag', t));
 }
 
-/** 채널 소개 (INF-05): 접힌 상태에서는 소개 두 줄만, 펼치면 일정과 링크까지 */
-function renderAbout(about: ScriptFile['meta']['about']) {
-  const root = $('#about');
-  if (!about?.intro) return;
-  root.hidden = false;
-  $('.about-intro', root).textContent = about.intro;
-  const schedule = $('.about-schedule', root);
-  const list = $('ul', schedule);
-  for (const s of about.schedule ?? []) list.append(h('li', '', s));
-  schedule.hidden = !about.schedule?.length;
-  const links = $('.about-links', root);
-  for (const l of about.links ?? []) {
-    // http(s) 링크만 허용
-    let url: URL;
-    try {
-      url = new URL(l.url);
-    } catch {
-      continue;
-    }
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') continue;
-    const a = h('a', 'about-link', l.label);
-    a.href = url.href;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    links.append(a);
-  }
-  links.hidden = !links.childElementCount;
-  const toggle = $<HTMLButtonElement>('.about-toggle', root);
-  toggle.addEventListener('click', () => {
-    const open = root.classList.toggle('open');
-    toggle.textContent = open ? '접기' : '더보기';
-    toggle.setAttribute('aria-expanded', String(open));
-  });
-}
-
-function renderInfo(file: ScriptFile, color: string, onAction: (kind: 'follow' | 'subscribe') => void) {
+function renderInfo(file: ScriptFile, color: string) {
   const m = file.meta;
   renderMeta(m);
-  renderAbout(m.about);
   $('#ch-name').textContent = m.channel;
   const av = $('#ch-avatar');
   av.textContent = m.channel.slice(0, 1);
   av.style.background = color;
-
-  // 팔로우 / 구독 (데모: 결제 없이 상태만 저장). 켜는 순간 방송 화면에 알림이 뜬다.
-  const toggleBtn = (id: string, key: string, kind: 'follow' | 'subscribe', labels: [off: string, on: string]) => {
-    const btn = $(id);
-    let on = store.getRaw(key, false);
-    const sync = () => {
-      btn.textContent = labels[on ? 1 : 0];
-      btn.setAttribute('aria-pressed', String(on));
-      btn.classList.toggle('on', on);
-    };
-    sync();
-    btn.addEventListener('click', () => {
-      on = !on;
-      store.set(key, on);
-      sync();
-      if (on) onAction(kind);
-    });
-  };
-  toggleBtn('#btn-follow', 'lt.follow', 'follow', ['＋ 팔로우', '✓ 팔로잉']);
-  toggleBtn('#btn-sub', 'lt.sub', 'subscribe', ['구독', '♛ 구독 중']);
 }
 
 function renderSidebar() {
-  const follow = [
-    ['똑똑이', '과학/기술', 1342, true],
-    ['밤하늘라디오', '음악', 512, true],
-    ['픽셀공방', '게임', 0, false],
-    ['요리하는곰', '요리', 0, false],
-  ] as const;
   const rec = [
-    ['코딩하는고양이', '과학/기술', 873],
-    ['탐정사무소', '추리 토크', 2210],
-    ['새벽의정원', 'ASMR', 640],
-    ['리듬마스터', '게임', 3105],
-    ['그림그리는날', '아트', 288],
+    ['노광장비연구소', '포토', 873],
+    ['식각챔버노트', '식각', 2210],
+    ['CVD증착일지', '증착', 640],
+    ['클린룸브이로그', '클린룸 일상', 3105],
+    ['FDC데이터랩', '설비 데이터', 288],
   ] as const;
   const item = (name: string, cat: string, viewers: number, live: boolean) => {
     const li = h('li', live ? 'live' : 'off');
@@ -829,7 +781,6 @@ function renderSidebar() {
     if (live) li.append(h('span', 'sb-v', fmtNum(viewers)));
     return li;
   };
-  follow.forEach(([n, c, v, l]) => $('#follow-list').append(item(n, c, v, l)));
   rec.forEach(([n, c, v]) => $('#rec-list').append(item(n, c, v, true)));
 }
 

@@ -29,3 +29,14 @@ describe('3D 리그 표정', () => {
     expect(rigExpr('point').point).toBe(1);
   });
 });
+
+describe('3D 렌더링 해상도', () => {
+  it('화면에 보이는 크기에 맞춘다', async () => {
+    const { rigPixelRatio } = await import('../src/stage/RigCharacter');
+    expect(rigPixelRatio(645, 1)).toBe(1); // 스테이지 원래 크기
+    expect(rigPixelRatio(645, 2)).toBe(2); // 고해상도 화면
+    expect(rigPixelRatio(108, 3)).toBe(0.5); // 폰: 108px 로 보이는데 3배 화면
+    expect(rigPixelRatio(20, 1)).toBe(0.25); // 하한
+    expect(rigPixelRatio(2000, 3)).toBe(2); // 상한
+  });
+});

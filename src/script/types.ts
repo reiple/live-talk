@@ -45,13 +45,13 @@ export type Command =
   | { cmd: 'return' }
   | { cmd: 'end' };
 
-export type StreamEvent = 'follow' | 'subscribe' | 'donation';
+export type StreamEvent = 'donation';
 
 /** keyword 또는 event 중 하나로 발동한다. label 블록에서 $user, $amount 를 쓸 수 있다. */
 export interface Trigger {
   /** 시청자 채팅에 포함되면 발동 */
   keyword?: string;
-  /** 팔로우/구독/후원 이벤트 발생 시 발동 */
+  /** 후원 이벤트 발생 시 발동 */
   event?: StreamEvent;
   /** 실행할 label 이름 (블록은 return 으로 끝나야 함) */
   call: string;
@@ -66,12 +66,6 @@ export interface StreamMeta {
   loop?: boolean;
   /** 채팅 고정 공지 초기값 (대사 태그 사용 가능) */
   notice?: string;
-  /** 채널 소개 (INF-05) */
-  about?: {
-    intro: string;
-    schedule?: string[];
-    links?: { label: string; url: string }[];
-  };
 }
 
 /** AI 자유 대화 설정. persona/examples 는 서버가 이 파일에서 직접 읽는다. */

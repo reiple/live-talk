@@ -385,6 +385,10 @@ body.chat-off .chat {
   font-size: 20px;
   font-weight: 700;
   line-height: 1.35;
+  /* 제목은 한 줄, 길면 뒤를 … 로 줄인다 (전체 제목은 툴팁) */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .channel {
   display: flex;
@@ -421,11 +425,24 @@ body.chat-off .chat {
   font-weight: 900;
 }
 .ch-sub {
+  /* 카테고리·시청자·방송 시간은 한 줄. 넘치면 카테고리와 방송 시간을 … 로 줄인다 */
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: 12px;
+  min-width: 0;
   font-size: 13px;
   color: var(--muted);
+  white-space: nowrap;
+}
+.ch-sub > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ch-sub > span:empty {
+  display: none;
+}
+.ch-sub #ch-viewers {
+  flex-shrink: 0;
 }
 .ch-sub .cat {
   color: var(--accent);
@@ -443,14 +460,6 @@ body.chat-off .chat {
   border-radius: 999px;
   background: var(--panel-2);
   color: #c8cad0;
-}
-.ch-actions {
-  display: flex;
-  gap: 8px;
-}
-.btn.follow.on {
-  background: var(--panel-2);
-  color: var(--text);
 }
 
 /* ---------------- 운영 패널 ---------------- */
@@ -583,9 +592,44 @@ body.chat-off .chat {
     height: 40px;
     font-size: 17px;
   }
+  /* 터치 대상은 44px 이상 */
+  .ctl,
+  .gnb .icon-btn,
+  .chat-head .icon-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
   .ctl {
-    width: 34px;
-    height: 34px;
+    width: 44px;
+    height: 44px;
+  }
+  .chat-form .btn,
+  .emote-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .controls {
+    gap: 0;
+    padding: 24px 4px 4px;
+  }
+}
+
+/* 좁은 폰: 컨트롤 바에 다 들어가지 않는 부가 기능은 숨긴다 (다음 대사는 화면 터치, 로그는 넓은 화면에서) */
+@media (max-width: 480px) {
+  #btn-next,
+  #btn-log,
+  #ctl-elapsed {
+    display: none;
+  }
+  .ctl-live {
+    margin-left: 4px;
+  }
+}
+
+/* 폰 가로: 방송 화면이 화면 높이를 넘지 않게 (넘치면 대사창이 잘린다) */
+@media (max-width: 960px) and (orientation: landscape) and (max-height: 560px) {
+  .stage-wrap {
+    max-height: calc(100dvh - var(--gnb-h));
   }
 }
 
@@ -604,77 +648,6 @@ body.chat-off .chat {
   color: var(--accent);
 }
 
-/* ---------------- 채널 소개 (INF-05) ---------------- */
-.about {
-  margin-top: 16px;
-  padding: 14px 16px;
-  border-radius: var(--radius);
-  background: var(--panel);
-  font-size: 14px;
-  line-height: 1.6;
-}
-.about-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 6px;
-}
-.about-toggle {
-  border: 0;
-  background: transparent;
-  color: var(--accent);
-  font-size: 13px;
-  font-weight: 600;
-}
-.about-intro {
-  margin: 0;
-  color: #d4d6dc;
-  word-break: keep-all;
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-.about-schedule,
-.about-links {
-  display: none;
-}
-.about.open .about-intro {
-  -webkit-line-clamp: unset;
-}
-.about.open .about-schedule:not([hidden]),
-.about.open .about-links:not([hidden]) {
-  display: block;
-  margin-top: 10px;
-}
-.about-schedule b {
-  font-size: 13px;
-  color: var(--muted);
-}
-.about-schedule ul {
-  margin: 4px 0 0;
-  padding-left: 18px;
-}
-.about-links {
-  display: none;
-}
-.about.open .about-links:not([hidden]) {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.about-link {
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--panel-2);
-  color: var(--text);
-  font-size: 13px;
-  text-decoration: none;
-}
-.about-link:hover {
-  background: #2a2c34;
-}
 .admin-say .admin-row input {
   flex: 1;
   min-width: 0;

@@ -11,7 +11,7 @@ const LINES = [
   'ㅋㅋㅋㅋㅋ', 'ㅎㅇㅎㅇ', '야간조 출석!', '출석!', '점심시간에 보는 중', 'ㄹㅇㅋㅋ',
   '설명 깔끔하다', '똑똑이 화이팅!', '이 방송 유익하네', '처음 왔어요!', '헉', 'ㄷㄷ',
   '오 진짜?', '다음 방송 언제 해요?', '퇴근길에 보는 중', 'PM 끝나고 보는 중', '알람 또 떴다ㅠ',
-  '공감ㅋㅋ', '이거 우리 라인 얘기임', '오늘 주제 뭐예요?', '팔로우 박고 갑니다', '👀', '👏👏👏',
+  '공감ㅋㅋ', '이거 우리 라인 얘기임', '오늘 주제 뭐예요?', '👀', '👏👏👏',
   '메모 중', '시즈닝 국룰', '설비 무사고 기원',
   ':똑똑웃음:', ':하트: :하트:', ':ㅋㅋ:', ':박수: :박수:', '오늘도 :하트:', ':똑똑놀람:', ':웨이퍼: :웨이퍼:',
 ];
@@ -25,12 +25,10 @@ export class BotChat {
   private lastDonation = Date.now();
   private pending: number[] = [];
 
-  private lastEvent = Date.now();
 
   constructor(
     private emit: (m: ChatMessage) => void,
     private onDonation: (user: string, amount: number, text: string) => void,
-    private onFollow?: (user: string, kind: 'follow' | 'subscribe') => void,
   ) {}
 
   start() {
@@ -53,9 +51,6 @@ export class BotChat {
     if (now - this.lastDonation > 50000 && Math.random() < 0.08) {
       this.lastDonation = now;
       this.onDonation(pick(NICKS), pick([1000, 1000, 2000, 3000, 5000, 10000]), pick(DONATION_LINES));
-    } else if (this.onFollow && now - this.lastEvent > 35000 && Math.random() < 0.1) {
-      this.lastEvent = now;
-      this.onFollow(pick(NICKS), Math.random() < 0.75 ? 'follow' : 'subscribe');
     } else {
       this.emit(this.randomMsg(pick(LINES)));
     }
@@ -109,7 +104,7 @@ export class BotChat {
     return {
       user: pick(NICKS),
       text,
-      badges: r < 0.05 ? ['manager'] : r < 0.35 ? ['sub'] : [],
+      badges: r < 0.05 ? ['manager'] : [],
     };
   }
 }
