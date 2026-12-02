@@ -122,6 +122,7 @@ export function buildMessages(p: AiPersona, req: ReplyRequest, hostName: string)
  *  - <think> 블록, 코드펜스 제거 후 첫 JSON 객체를 읽는다
  *  - 표정은 목록에 없으면 normal
  *  - 대사: 이모지/줄바꿈/중괄호(대사 태그) 제거, 금칙어 마스킹, 길이 제한
+ *  - 한자·가나 제거: 한국어로만 말하라고 해도 모델(qwen 등)이 가끔 섞는다 ("궁금한 점随时 물어보세요")
  */
 export function sanitizeReply(raw: string): Reply {
   const stripped = raw.replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(?:json)?/g, '');
@@ -138,7 +139,10 @@ export function sanitizeReply(raw: string): Reply {
   let text = String(obj.text ?? '')
     .replace(/\p{Extended_Pictographic}|️|‍/gu, '')
     .replace(/[{}]/g, '')
+    .replace(/。/g, '.')
+    .replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+/gu, ' ')
     .replace(/\s+/g, ' ')
+    .replace(/ ([.,!?…])/g, '$1')
     .trim();
   for (const w of BANNED) text = text.split(w).join('*'.repeat(w.length));
   if (text.length > MAX_TEXT) text = text.slice(0, MAX_TEXT - 1).trimEnd() + '…';

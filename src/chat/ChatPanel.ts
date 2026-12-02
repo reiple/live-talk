@@ -88,7 +88,7 @@ export class ChatPanel {
 
   private setupPicker(root: HTMLElement) {
     const btn = $<HTMLButtonElement>('#emote-btn', root);
-    btn.querySelector('img')!.src = emoteUrl('하루웃음')!;
+    btn.querySelector('img')!.src = emoteUrl('똑똑웃음')!;
     for (const name of EMOTE_NAMES) {
       const b = h('button', 'emote-pick');
       b.type = 'button';
