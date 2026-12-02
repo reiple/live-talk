@@ -1,5 +1,6 @@
 import type { CharacterDef, Position } from '../script/types';
 import { h, rand } from '../util';
+import { RigCharacter } from './RigCharacter';
 
 export interface CharView {
   el: HTMLElement;
@@ -139,7 +140,7 @@ function placeholderSvg(p: Required<NonNullable<CharacterDef['palette']>>) {
 </svg>`;
 }
 
-class PlaceholderCharacter implements CharView {
+export class PlaceholderCharacter implements CharView {
   el: HTMLElement;
   private svg: SVGSVGElement;
   private mouth: SVGPathElement;
@@ -329,7 +330,11 @@ export class CharacterLayer {
     if (!def) return;
     let v = this.views.get(id);
     if (!v) {
-      v = def.sprites ? new SpriteCharacter(def) : new PlaceholderCharacter(def);
+      v = def.model
+        ? new RigCharacter(def, () => (def.sprites ? new SpriteCharacter(def) : new PlaceholderCharacter(def)))
+        : def.sprites
+          ? new SpriteCharacter(def)
+          : new PlaceholderCharacter(def);
       v.el.classList.add('entering');
       this.root.append(v.el);
       this.views.set(id, v);
