@@ -583,9 +583,44 @@ body.chat-off .chat {
     height: 40px;
     font-size: 17px;
   }
+  /* 터치 대상은 44px 이상 */
+  .ctl,
+  .gnb .icon-btn,
+  .chat-head .icon-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
   .ctl {
-    width: 34px;
-    height: 34px;
+    width: 44px;
+    height: 44px;
+  }
+  .chat-form .btn,
+  .emote-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .controls {
+    gap: 0;
+    padding: 24px 4px 4px;
+  }
+}
+
+/* 좁은 폰: 컨트롤 바에 다 들어가지 않는 부가 기능은 숨긴다 (다음 대사는 화면 터치, 로그는 넓은 화면에서) */
+@media (max-width: 480px) {
+  #btn-next,
+  #btn-log,
+  #ctl-elapsed {
+    display: none;
+  }
+  .ctl-live {
+    margin-left: 4px;
+  }
+}
+
+/* 폰 가로: 방송 화면이 화면 높이를 넘지 않게 (넘치면 대사창이 잘린다) */
+@media (max-width: 960px) and (orientation: landscape) and (max-height: 560px) {
+  .stage-wrap {
+    max-height: calc(100dvh - var(--gnb-h));
   }
 }
 

@@ -33,6 +33,11 @@ const RATE: Record<keyof RigParams, number> = {
   glow: 8,
 };
 
+/** 화면에 shownPx 폭으로 보일 때의 렌더링 배율 (캔버스 기본 폭 W 기준, 0.25~2) */
+export function rigPixelRatio(shownPx: number, dpr: number) {
+  return Math.round(Math.min(2, Math.max(0.25, (shownPx * dpr) / W)) * 100) / 100;
+}
+
 const damp = (a: number, b: number, rate: number, dt: number) => a + (b - a) * (1 - Math.exp(-rate * dt));
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const noise = (t: number, s: number) =>
@@ -96,6 +101,20 @@ export class RigCharacter implements CharView {
     if (this.dead) return;
 
     const renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true });
+    // 렌더링 해상도는 화면에 실제로 보이는 크기에 맞춘다 (스테이지가 축소되는 모바일에서 불필요한 연산을 줄임)
+    let pixelRatio = 0;
+    let nextFit = 0;
+    const fitResolution = (t: number) => {
+      if (t < nextFit) return;
+      nextFit = t + 0.5;
+      const shown = this.canvas.getBoundingClientRect().width;
+      if (!(shown > 0)) return;
+      const want = rigPixelRatio(shown, devicePixelRatio || 1);
+      if (pixelRatio && Math.abs(want - pixelRatio) / pixelRatio < 0.15) return;
+      pixelRatio = want;
+      renderer.setPixelRatio(want);
+      renderer.setSize(W, H, false);
+    };
     renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
     renderer.setSize(W, H, false);
     renderer.setClearColor(0x000000, 0);
@@ -255,6 +274,7 @@ export class RigCharacter implements CharView {
 
       const sdt = Math.min(dt, 1 / 30);
       for (const s of springs) s(sdt);
+      fitResolution(t);
       renderer.render(scene, camera);
     };
 

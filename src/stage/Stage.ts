@@ -6,6 +6,15 @@ const ALERT_ICON: Record<AlertKind, string> = { donation: '★', follow: '♥', 
 export const STAGE_W = 1920;
 export const STAGE_H = 1080;
 
+/**
+ * 스테이지가 작게 축소될 때(모바일) 글자를 키우는 배율.
+ * 화면에 보이는 글자 크기 = 스테이지 글자 크기 × scale. 이것이 minPx 보다 작으면 그만큼 키운다 (최대 max 배).
+ */
+export function uiBoost(scale: number, basePx: number, minPx: number, max: number) {
+  if (!(scale > 0)) return 1;
+  return Math.round(Math.min(max, Math.max(1, minPx / (basePx * scale))) * 1000) / 1000;
+}
+
 /** 이미지 파일 없이 쓸 수 있는 CSS 배경 프리셋 */
 export const BG_PRESETS: Record<string, string> = {
   studio: [
@@ -74,6 +83,12 @@ export class Stage {
     this.scale = s;
     // 작은 화면(모바일 등): 스테이지 안의 정보성 UI(투표 등)를 키워서 읽을 수 있게
     this.el.classList.toggle('compact', s < 0.4);
+    // 대사(54px)·이름표(36px)·투표(32px)·채팅 인용(32px)이 화면에서 너무 작아지지 않게 키운다
+    const st = this.el.style;
+    st.setProperty('--dlg-boost', String(uiBoost(s, 54, 13, 2)));
+    st.setProperty('--name-boost', String(uiBoost(s, 36, 10, 2.4)));
+    st.setProperty('--vote-boost', String(uiBoost(s, 32, 11.5, 2.3)));
+    st.setProperty('--quote-boost', String(uiBoost(s, 32, 11, 2.4)));
     this.onFit?.(s);
   }
 
