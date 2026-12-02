@@ -39,14 +39,6 @@ export const store = {
       return def;
     }
   },
-  getRaw<T>(key: string, def: T): T {
-    try {
-      const v = localStorage.getItem(key);
-      return v == null ? def : (JSON.parse(v) as T);
-    } catch {
-      return def;
-    }
-  },
   set(key: string, v: unknown) {
     try {
       localStorage.setItem(key, JSON.stringify(v));

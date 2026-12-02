@@ -7,7 +7,7 @@ export interface ChatMessage {
   text: string;
   /** 받은 시각 (ms). 없으면 add() 시점 */
   ts?: number;
-  badges?: ('streamer' | 'manager' | 'sub' | 'me')[];
+  badges?: ('streamer' | 'manager' | 'me')[];
   donation?: number;
   system?: boolean;
 }
@@ -34,7 +34,7 @@ export function fmtClock(ts: number) {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-const BADGE_LABEL: Record<string, string> = { streamer: '방장', manager: '매니저', sub: '구독', me: '나' };
+const BADGE_LABEL: Record<string, string> = { streamer: '방장', manager: '매니저', me: '나' };
 
 export class ChatPanel {
   private list: HTMLElement;

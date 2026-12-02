@@ -14,8 +14,6 @@ export interface Candidate {
   at: number;
   me?: boolean;
   donation?: number;
-  /** 팔로우/구독 같은 이벤트를 채팅처럼 넘긴 것 */
-  event?: boolean;
 }
 
 const MAX_AGE = 20_000;
@@ -28,11 +26,10 @@ export function scoreCandidate(c: Candidate, now: number, hostName: string): num
   const age = now - c.at;
   if (age > MAX_AGE) return null;
   const t = c.text.trim();
-  if (!c.event && (t.length < 2 || LOW_VALUE.test(t) || VOTE.test(t) || EMOTE_ONLY.test(t))) return null;
+  if ((t.length < 2 || LOW_VALUE.test(t) || VOTE.test(t) || EMOTE_ONLY.test(t))) return null;
   let s = 10;
   if (c.me) s += 100;
   if (c.donation) s += 50;
-  if (c.event) s += 40;
   if (t.includes(hostName) || /[?？]\s*$/.test(t)) s += 20;
   if (t.length >= 6) s += 5;
   return s - age / 1000;
@@ -148,7 +145,7 @@ export class FreeTalk {
 
   private async ask(c: Candidate): Promise<AiReply | null> {
     this.abortCtl = new AbortController();
-    const text = c.event ? `(이벤트) ${c.text}` : c.donation ? `(${c.donation}코인 후원) ${c.text}` : c.text;
+    const text = c.donation ? `(${c.donation}코인 후원) ${c.text}` : c.text;
     try {
       return await this.d.ai.reply(
         { who: this.d.hostId, chat: { user: c.user, text }, history: this.history, context: this.d.context() },

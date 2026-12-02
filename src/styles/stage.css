@@ -405,43 +405,6 @@
   transform: translateY(calc(-1 * var(--ctl-lift, 0px)));
 }
 
-/* ---------------- 알림 종류별 색상 ---------------- */
-.alert-follow,
-.alert-subscribe {
-  min-width: 0;
-  padding: 16px 40px 18px;
-  grid-auto-flow: column;
-  align-items: center;
-  gap: 16px;
-}
-.alert-follow .alert-icon,
-.alert-subscribe .alert-icon {
-  font-size: 48px;
-}
-.alert-follow .alert-head,
-.alert-subscribe .alert-head {
-  font-size: 36px;
-}
-.alert-follow {
-  background: linear-gradient(135deg, #0d2b25f2, #0a1f1bf2);
-  border-color: #33e0a8;
-  box-shadow: 0 0 50px #33e0a855;
-}
-.alert-follow .alert-icon,
-.alert-follow b {
-  color: #33e0a8;
-}
-.alert-subscribe {
-  background: linear-gradient(135deg, #24163ff2, #170e2bf2);
-  border-color: #a98bff;
-  box-shadow: 0 0 50px #a98bff55;
-}
-.alert-subscribe .alert-icon,
-.alert-subscribe b,
-.alert-subscribe em {
-  color: #c4b1ff;
-}
-
 /* ---------------- 방송 제목 배너 ---------------- */
 .banner {
   position: absolute;

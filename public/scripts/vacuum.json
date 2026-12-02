@@ -10,20 +10,7 @@
       "리크체크"
     ],
     "loop": false,
-    "notice": "채팅에 {green}안녕{/green}, {green}ROR{/green}, {green}헬륨{/green}을 입력하면 똑똑이가 설명해 줘요. 투표가 열리면 {green}번호{/green}로 참여!",
-    "about": {
-      "intro": "반도체 설비를 속속들이 아는 로봇 엔지니어 똑똑이의 채널이에요. 설비엔지니어 여러분과 함께 PM, 진공, 파티클, 알람 대응 같은 현장 이야기를 쉽게 풀어 드립니다. 채팅으로 질문하면 똑똑이가 직접 대답해요!",
-      "schedule": [
-        "화·목 점심 12시 — 설비 상식 토크",
-        "금요일 저녁 7시 — 트러블슈팅 사례 라이브"
-      ],
-      "links": [
-        {
-          "label": "방송 공지 (예시)",
-          "url": "https://example.com/"
-        }
-      ]
-    }
+    "notice": "채팅에 {green}안녕{/green}, {green}ROR{/green}, {green}헬륨{/green}을 입력하면 똑똑이가 설명해 줘요. 투표가 열리면 {green}번호{/green}로 참여!"
   },
   "characters": {
     "host": {
@@ -63,16 +50,6 @@
       "keyword": "헬륨",
       "call": "helium",
       "cooldownMs": 12000
-    },
-    {
-      "event": "follow",
-      "call": "thanks_follow",
-      "cooldownMs": 20000
-    },
-    {
-      "event": "subscribe",
-      "call": "thanks_sub",
-      "cooldownMs": 20000
     },
     {
       "event": "donation",
@@ -434,44 +411,6 @@
       "who": "host",
       "expr": "smile",
       "text": "{b}$user{/b}님 안녕하세요! 오늘도 설비 무사고 기원합니다~"
-    },
-    {
-      "cmd": "return"
-    },
-    {
-      "cmd": "label",
-      "name": "thanks_follow"
-    },
-    {
-      "cmd": "say",
-      "who": "host",
-      "expr": "smile",
-      "text": "{b}$user{/b}님, 팔로우 감사해요! 현장 꿀팁 자주 들고 올게요~",
-      "reactions": [
-        "ㅊㅋㅊㅋ",
-        ":박수:"
-      ]
-    },
-    {
-      "cmd": "return"
-    },
-    {
-      "cmd": "label",
-      "name": "thanks_sub"
-    },
-    {
-      "cmd": "effect",
-      "type": "flash"
-    },
-    {
-      "cmd": "say",
-      "who": "host",
-      "expr": "surprised",
-      "text": "{b}$user{/b}님, 구독이라니요?! {wait:300}정말 정말 감사합니다!",
-      "reactions": [
-        ":하트: :하트:",
-        "구독 ㄷㄷ"
-      ]
     },
     {
       "cmd": "return"

@@ -83,7 +83,7 @@ async function boot() {
 
   const stats = { viewers: randInt(1180, 1460), startedAt: 0 };
 
-  /* ---- 이벤트 트리거 (채팅 키워드 / 팔로우·구독·후원) ---- */
+  /* ---- 이벤트 트리거 (채팅 키워드 / 후원) ---- */
   const cooldowns = new Map<Trigger, number>();
   const fire = (match: (t: Trigger) => boolean, vars: Record<string, string>) => {
     // 자유 대화 중에는 스크립트 반응 대신 AI 가 직접 대답한다
@@ -105,21 +105,12 @@ async function boot() {
     if (react) fire((t) => t.event === 'donation', { user, amount: fmtNum(amount) });
     if (react) freetalk.offer({ user, text, donation: amount });
   };
-  const follow = (user: string, kind: 'follow' | 'subscribe') => {
-    stage.alert(kind, user);
-    chat.add({ user: '', text: `${user} 님이 ${kind === 'follow' ? '팔로우' : '구독'}했습니다.`, system: true });
-    sound.sfx(kind === 'follow' ? 'pop' : 'chime');
-    stats.viewers += randInt(1, 4);
-    fire((t) => t.event === kind, { user });
-    freetalk.offer({ user, text: kind === 'follow' ? '방금 팔로우했어요' : '방금 구독했어요', event: true });
-  };
   const bots = new BotChat(
     (m) => {
       chat.add(m);
       freetalk.offer({ user: m.user, text: m.text });
     },
     donate,
-    follow,
   );
 
   /* ---- AI 자유 대화 (SCR-06) ---- */
@@ -218,9 +209,7 @@ async function boot() {
   });
 
   /* ---- 방송 정보 ---- */
-  renderInfo(file, host?.palette?.hair ?? '#45d6b5', (kind) => {
-    if (runner.state === 'running') follow('시청자(나)', kind);
-  });
+  renderInfo(file, host?.palette?.hair ?? '#45d6b5');
   renderSidebar();
   if (broadcasts) void broadcasts.then((list) => renderBroadcastNav(list, SCRIPT_NAME));
 
@@ -256,7 +245,7 @@ async function boot() {
   });
 
   setupPlayer({ gate, sound, dialogue, stage, chars, runner, vote, voice, startBroadcast });
-  setupAdmin({ runner, gate, dialogue, chars, stage, chat, vote, ai, voice, freetalk, hostId, file, donate, follow, startBroadcast });
+  setupAdmin({ runner, gate, dialogue, chars, stage, chat, vote, ai, voice, freetalk, hostId, file, donate, startBroadcast });
 }
 
 /* ================================================================== */
@@ -639,7 +628,6 @@ function setupAdmin(x: {
   hostId: string;
   file: ScriptFile;
   donate: (u: string, a: number, t: string) => void;
-  follow: (u: string, kind: 'follow' | 'subscribe') => void;
   startBroadcast: () => void;
 }) {
   const panel = $('#admin');
@@ -678,8 +666,6 @@ function setupAdmin(x: {
     b.addEventListener('click', () => x.stage.effect(b.dataset.fx as 'shake' | 'flash' | 'cutin', '잠깐!')),
   );
   $('#adm-donate').addEventListener('click', () => x.donate('테스트후원자', 3000, '운영 패널 후원 테스트!'));
-  $('#adm-follow').addEventListener('click', () => x.follow('테스트팔로워', 'follow'));
-  $('#adm-sub').addEventListener('click', () => x.follow('테스트구독자', 'subscribe'));
   $('#adm-vote-close').addEventListener('click', () => x.vote.close());
 
   // 방송 정보 편집 (ADM-04)
@@ -760,89 +746,30 @@ function setupAdmin(x: {
 function renderMeta(m: ScriptFile['meta']) {
   document.title = `${m.channel} - ${m.title} | Live Talk`;
   $('#stream-title').textContent = m.title;
+  // 제목은 한 줄로 줄여 보여 주므로 전체 제목은 툴팁으로
+  $('#stream-title').title = m.title;
   $('#ch-cat').textContent = m.category ?? '';
   const tags = $('#ch-tags');
   tags.textContent = '';
   for (const t of m.tags ?? []) tags.append(h('span', 'tag', t));
 }
 
-/** 채널 소개 (INF-05): 접힌 상태에서는 소개 두 줄만, 펼치면 일정과 링크까지 */
-function renderAbout(about: ScriptFile['meta']['about']) {
-  const root = $('#about');
-  if (!about?.intro) return;
-  root.hidden = false;
-  $('.about-intro', root).textContent = about.intro;
-  const schedule = $('.about-schedule', root);
-  const list = $('ul', schedule);
-  for (const s of about.schedule ?? []) list.append(h('li', '', s));
-  schedule.hidden = !about.schedule?.length;
-  const links = $('.about-links', root);
-  for (const l of about.links ?? []) {
-    // http(s) 링크만 허용
-    let url: URL;
-    try {
-      url = new URL(l.url);
-    } catch {
-      continue;
-    }
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') continue;
-    const a = h('a', 'about-link', l.label);
-    a.href = url.href;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    links.append(a);
-  }
-  links.hidden = !links.childElementCount;
-  const toggle = $<HTMLButtonElement>('.about-toggle', root);
-  toggle.addEventListener('click', () => {
-    const open = root.classList.toggle('open');
-    toggle.textContent = open ? '접기' : '더보기';
-    toggle.setAttribute('aria-expanded', String(open));
-  });
-}
-
-function renderInfo(file: ScriptFile, color: string, onAction: (kind: 'follow' | 'subscribe') => void) {
+function renderInfo(file: ScriptFile, color: string) {
   const m = file.meta;
   renderMeta(m);
-  renderAbout(m.about);
   $('#ch-name').textContent = m.channel;
   const av = $('#ch-avatar');
   av.textContent = m.channel.slice(0, 1);
   av.style.background = color;
-
-  // 팔로우 / 구독 (데모: 결제 없이 상태만 저장). 켜는 순간 방송 화면에 알림이 뜬다.
-  const toggleBtn = (id: string, key: string, kind: 'follow' | 'subscribe', labels: [off: string, on: string]) => {
-    const btn = $(id);
-    let on = store.getRaw(key, false);
-    const sync = () => {
-      btn.textContent = labels[on ? 1 : 0];
-      btn.setAttribute('aria-pressed', String(on));
-      btn.classList.toggle('on', on);
-    };
-    sync();
-    btn.addEventListener('click', () => {
-      on = !on;
-      store.set(key, on);
-      sync();
-      if (on) onAction(kind);
-    });
-  };
-  toggleBtn('#btn-follow', 'lt.follow', 'follow', ['＋ 팔로우', '✓ 팔로잉']);
-  toggleBtn('#btn-sub', 'lt.sub', 'subscribe', ['구독', '♛ 구독 중']);
 }
 
 function renderSidebar() {
-  const follow = [
-    ['밤하늘라디오', '음악', 512, true],
-    ['픽셀공방', '게임', 0, false],
-    ['요리하는곰', '요리', 0, false],
-  ] as const;
   const rec = [
-    ['코딩하는고양이', '과학/기술', 873],
-    ['탐정사무소', '추리 토크', 2210],
-    ['새벽의정원', 'ASMR', 640],
-    ['리듬마스터', '게임', 3105],
-    ['그림그리는날', '아트', 288],
+    ['노광장비연구소', '포토', 873],
+    ['식각챔버노트', '식각', 2210],
+    ['CVD증착일지', '증착', 640],
+    ['클린룸브이로그', '클린룸 일상', 3105],
+    ['FDC데이터랩', '설비 데이터', 288],
   ] as const;
   const item = (name: string, cat: string, viewers: number, live: boolean) => {
     const li = h('li', live ? 'live' : 'off');
@@ -854,7 +781,6 @@ function renderSidebar() {
     if (live) li.append(h('span', 'sb-v', fmtNum(viewers)));
     return li;
   };
-  follow.forEach(([n, c, v, l]) => $('#follow-list').append(item(n, c, v, l)));
   rec.forEach(([n, c, v]) => $('#rec-list').append(item(n, c, v, true)));
 }
 

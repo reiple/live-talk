@@ -41,8 +41,6 @@
       <nav class="sidebar" id="sidebar" aria-label="채널 목록">
         <h3 class="bc-nav">라이브 방송</h3>
         <ul class="bc-nav" id="bc-list"></ul>
-        <h3>팔로잉 채널</h3>
-        <ul id="follow-list"></ul>
         <h3>추천 채널</h3>
         <ul id="rec-list"></ul>
       </nav>
@@ -157,22 +155,7 @@
               </div>
               <div class="tags" id="ch-tags"></div>
             </div>
-            <div class="ch-actions">
-              <button class="btn follow" id="btn-follow" aria-pressed="false">＋ 팔로우</button>
-              <button class="btn ghost hide-m" id="btn-sub">구독</button>
-            </div>
           </div>
-          <section class="about" id="about" hidden>
-            <div class="about-head">
-              <b>채널 소개</b>
-              <button type="button" class="about-toggle" aria-expanded="false" aria-controls="about-body">더보기</button>
-            </div>
-            <div class="about-body" id="about-body">
-              <p class="about-intro"></p>
-              <div class="about-schedule"><b>방송 일정</b><ul></ul></div>
-              <div class="about-links"></div>
-            </div>
-          </section>
         </section>
       </main>
 
@@ -250,8 +233,6 @@
       <div class="admin-sec">알림 테스트</div>
       <div class="admin-row wrap">
         <button class="btn ghost" id="adm-donate">후원</button>
-        <button class="btn ghost" id="adm-follow">팔로우</button>
-        <button class="btn ghost" id="adm-sub">구독</button>
       </div>
       <div class="admin-sec">채팅 고정 공지</div>
       <form id="adm-notice" class="admin-say">

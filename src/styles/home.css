@@ -93,6 +93,9 @@ body.home #admin-btn {
 }
 .bc-ch {
   margin-top: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 13px;
   color: var(--muted);
 }

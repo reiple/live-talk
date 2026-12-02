@@ -1,7 +1,7 @@
 import { $, h, fmtNum, reducedMotion } from '../util';
 
-export type AlertKind = 'donation' | 'follow' | 'subscribe';
-const ALERT_ICON: Record<AlertKind, string> = { donation: '★', follow: '♥', subscribe: '♛' };
+export type AlertKind = 'donation';
+const ALERT_ICON: Record<AlertKind, string> = { donation: '★' };
 
 export const STAGE_W = 1920;
 export const STAGE_H = 1080;
@@ -126,18 +126,12 @@ export class Stage {
     }
   }
 
-  /** 후원 / 팔로우 / 구독 알림 팝업 */
+  /** 후원 알림 팝업 */
   alert(kind: AlertKind, user: string, opts: { amount?: number; text?: string } = {}) {
     const card = h('div', `alert-card alert-${kind}`);
     const head = h('div', 'alert-head');
     head.append(h('b', '', user), document.createTextNode(' 님이 '));
-    if (kind === 'donation') {
-      head.append(h('em', '', `${fmtNum(opts.amount ?? 0)}코인`), document.createTextNode(' 후원!'));
-    } else if (kind === 'follow') {
-      head.append(document.createTextNode('팔로우했어요!'));
-    } else {
-      head.append(h('em', '', '구독'), document.createTextNode('했어요!'));
-    }
+    head.append(h('em', '', `${fmtNum(opts.amount ?? 0)}코인`), document.createTextNode(' 후원!'));
     card.append(h('div', 'alert-icon', ALERT_ICON[kind]), head);
     if (opts.text) card.append(h('div', 'alert-msg', opts.text));
     // 같은 자리(상단)를 쓰는 제목 배너는 알림이 오면 먼저 들어간다
@@ -145,7 +139,7 @@ export class Stage {
     // 알림이 너무 많이 쌓이지 않게 오래된 것부터 제거
     while (this.alerts.childElementCount >= 3) this.alerts.firstElementChild?.remove();
     this.alerts.append(card);
-    const ms = kind === 'donation' ? 4200 : 3000;
+    const ms = 4200;
     setTimeout(() => card.classList.add('out'), ms);
     setTimeout(() => card.remove(), ms + 600);
   }

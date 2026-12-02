@@ -385,6 +385,10 @@ body.chat-off .chat {
   font-size: 20px;
   font-weight: 700;
   line-height: 1.35;
+  /* 제목은 한 줄, 길면 뒤를 … 로 줄인다 (전체 제목은 툴팁) */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .channel {
   display: flex;
@@ -421,11 +425,24 @@ body.chat-off .chat {
   font-weight: 900;
 }
 .ch-sub {
+  /* 카테고리·시청자·방송 시간은 한 줄. 넘치면 카테고리와 방송 시간을 … 로 줄인다 */
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: 12px;
+  min-width: 0;
   font-size: 13px;
   color: var(--muted);
+  white-space: nowrap;
+}
+.ch-sub > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ch-sub > span:empty {
+  display: none;
+}
+.ch-sub #ch-viewers {
+  flex-shrink: 0;
 }
 .ch-sub .cat {
   color: var(--accent);
@@ -443,14 +460,6 @@ body.chat-off .chat {
   border-radius: 999px;
   background: var(--panel-2);
   color: #c8cad0;
-}
-.ch-actions {
-  display: flex;
-  gap: 8px;
-}
-.btn.follow.on {
-  background: var(--panel-2);
-  color: var(--text);
 }
 
 /* ---------------- 운영 패널 ---------------- */
@@ -639,77 +648,6 @@ body.chat-off .chat {
   color: var(--accent);
 }
 
-/* ---------------- 채널 소개 (INF-05) ---------------- */
-.about {
-  margin-top: 16px;
-  padding: 14px 16px;
-  border-radius: var(--radius);
-  background: var(--panel);
-  font-size: 14px;
-  line-height: 1.6;
-}
-.about-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 6px;
-}
-.about-toggle {
-  border: 0;
-  background: transparent;
-  color: var(--accent);
-  font-size: 13px;
-  font-weight: 600;
-}
-.about-intro {
-  margin: 0;
-  color: #d4d6dc;
-  word-break: keep-all;
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-.about-schedule,
-.about-links {
-  display: none;
-}
-.about.open .about-intro {
-  -webkit-line-clamp: unset;
-}
-.about.open .about-schedule:not([hidden]),
-.about.open .about-links:not([hidden]) {
-  display: block;
-  margin-top: 10px;
-}
-.about-schedule b {
-  font-size: 13px;
-  color: var(--muted);
-}
-.about-schedule ul {
-  margin: 4px 0 0;
-  padding-left: 18px;
-}
-.about-links {
-  display: none;
-}
-.about.open .about-links:not([hidden]) {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.about-link {
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--panel-2);
-  color: var(--text);
-  font-size: 13px;
-  text-decoration: none;
-}
-.about-link:hover {
-  background: #2a2c34;
-}
 .admin-say .admin-row input {
   flex: 1;
   min-width: 0;
