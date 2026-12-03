@@ -443,8 +443,33 @@ test('캐릭터 시선이 마우스를 따라간다', async ({ page }) => {
   await expect.poll(() => iris.evaluate((e) => (e as SVGElement).style.transform)).toMatch(/translate\(\d/);
 });
 
+test('3D 리그 캐릭터: 그린 얼굴(face: drawn)로 불러오고 표정을 바꿔도 대체 캐릭터로 넘어가지 않는다', async ({ page }) => {
+  const warnings: string[] = [];
+  page.on('console', (m) => m.type() === 'warning' && m.text().includes('3D 캐릭터') && warnings.push(m.text()));
+  page.on('pageerror', (e) => warnings.push(e.message));
+  await start(
+    page,
+    fixture([
+      { cmd: 'say', who: 'host', expr: 'smile', text: '안녕!' },
+      { cmd: 'say', who: 'host', expr: 'angry', text: '흥!' },
+    ], { characters: { host: { name: '똑똑이', voice: 'blip_mid', model: '/models/robot.glb', face: 'drawn' } } }),
+  );
+  const host = page.locator('.char.rig');
+  await expect(host).toHaveCount(1);
+  await expect(host.locator('canvas')).toBeVisible();
+  await typed(page);
+  await stage(page).click();
+  await typed(page);
+  await expect(text(page)).toHaveText('흥!');
+  // 모델을 불러올 시간을 준 뒤에도 3D 캐릭터 그대로여야 한다 (실패하면 .rig 가 빠지고 SVG 캐릭터로 바뀜)
+  await page.waitForTimeout(1500);
+  await expect(host).toHaveCount(1);
+  await expect(page.locator('.char svg')).toHaveCount(0);
+  expect(warnings).toEqual([]);
+});
+
 /* ------------------------------------------------------------------ */
-/* 시청자 투표 (DLG-14)                                                 */
+/* 시청자 투표 (DLG-14)                                               */
 /* ------------------------------------------------------------------ */
 
 /**

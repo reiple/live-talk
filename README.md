@@ -224,12 +224,15 @@ docker compose stop tts        # 음성 끄기 (브라우저는 효과음으로 
 
 데모 방송의 똑똑이는 **3D 리그 로봇**(`public/models/robot.glb`, [reiple/robot-rig-1](https://github.com/reiple/robot-rig-1)의 Blender 리그)입니다. 캐릭터 정의에 `model`(glTF/GLB 경로)을 넣으면 three.js 로 그리며, 표정은 셰이프키(`blink_L/R`, `eyeSmile`, `mouthOpen`, `smile`, `pucker`, `browUp/Down`)와 뼈(`hips`·`chest`·`neck`·`head`, 팔, `antenna`, `eye_L/R`)로 만듭니다.
 
+- **그린 얼굴** (`"face": "drawn"`, 데모 방송 기본값): 얼굴 메시 대신 머리 앞면에 눈·입·볼을 그립니다 (`src/stage/drawnFace.ts`). 색은 캐릭터 시그니처(노란 발광 눈, 크림색 이빨)를 그대로 쓰고, 화남은 `> <` 눈, 슬픔은 눈물처럼 무섭지 않은 표정으로 그립니다. 머리가 1.14배 커지고, 표정이 바뀔 때 몸이 한 번 통 튀며, 웃을 때 좌우로 흔들흔들합니다. 방향과 비교는 [docs/cute-direction.md](docs/cute-direction.md).
+- `face` 를 빼면(`"mesh"`) 모델의 얼굴 셰이프키를 그대로 씁니다.
 - 음성 볼륨에 맞춰 입이 열리고 가슴 그릴이 빛나며, 고개·시선이 마우스를 따라옵니다. 안테나와 팔은 스프링으로 흔들립니다.
-- 표정별 리그 값은 `src/stage/rigPose.ts` 에서 조정합니다. 같은 뼈·셰이프키 이름을 가진 다른 모델로 바꿔 끼울 수 있습니다.
+- 표정별 리그 값은 `src/stage/rigPose.ts` 에서 조정합니다 (`RIG_EXPRS`: 셰이프키 얼굴, `RIG_EXPRS_DRAWN`: 그린 얼굴). 같은 뼈·셰이프키 이름을 가진 다른 모델로 바꿔 끼울 수 있습니다.
+- 표정 비교 실험 페이지: `npm run dev` 후 `/lab/cute.html`
 - three.js 는 `model` 캐릭터가 있을 때만 따로 불러옵니다. WebGL 이 없거나 모델을 못 불러오면 `sprites` 또는 코드로 그린 캐릭터(`palette`)로 대신합니다.
 
 ```json
-"host": { "name": "똑똑이", "model": "/models/robot.glb", "palette": { "hair": "#4f7f8c" } }
+"host": { "name": "똑똑이", "model": "/models/robot.glb", "face": "drawn", "palette": { "hair": "#4f7f8c" } }
 ```
 
 `model` 이 없으면 코드로 그린 임시 캐릭터를 씁니다. 표정별 이미지를 넣으려면 캐릭터 정의에 `sprites`를 추가하세요 (입 닫힘, 입 열림 순서).

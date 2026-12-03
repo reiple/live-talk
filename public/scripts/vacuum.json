@@ -18,6 +18,7 @@
       "nameColor": "#3b9fd1",
       "voice": "blip_mid",
       "model": "/models/robot.glb",
+      "face": "drawn",
       "palette": {
         "hair": "#4f7f8c",
         "eyes": "#f0a04b",
