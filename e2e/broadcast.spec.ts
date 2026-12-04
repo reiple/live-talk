@@ -253,6 +253,60 @@ test('스크립트가 끝나면 방송 종료 화면이 표시된다', async ({ 
   await expect(page.locator('#chat-list')).toContainText('방송이 종료되었습니다.');
 });
 
+test('가상 시청자 채팅은 기본으로 꺼져 있고, 운영 패널에서 켜고 끌 수 있다', async ({ page }) => {
+  await start(page, fixture([{ cmd: 'say', who: 'host', text: '대사' }]));
+  const botMsgs = page.locator('#chat-list .msg:not(.sys)');
+  await page.waitForTimeout(3500);
+  await expect(botMsgs).toHaveCount(0);
+
+  await page.locator('#admin-btn').click();
+  await expect(page.locator('#adm-bots')).not.toBeChecked();
+  await page.locator('#adm-bots').check();
+  await expect(page.locator('#chat-list')).toContainText('가상 시청자 채팅을 켰습니다.');
+  await expect.poll(() => botMsgs.count(), { timeout: 6000 }).toBeGreaterThan(0);
+
+  // 새로고침해도 설정이 유지된다
+  await page.reload();
+  await page.locator('#admin-btn').click();
+  await expect(page.locator('#adm-bots')).toBeChecked();
+
+  await page.locator('#adm-bots').uncheck();
+  await page.locator('#start-overlay').click();
+  await page.waitForTimeout(3500);
+  await expect(botMsgs).toHaveCount(0);
+});
+
+test('실제 시청자 채팅: 내 채팅은 서버로 보내고, 다른 시청자의 채팅은 한 번씩만 보인다', async ({ page }) => {
+  const posted: Record<string, unknown>[] = [];
+  await page.route('**/api/chat', async (r) => {
+    posted.push(r.request().postDataJSON());
+    await r.fulfill({ json: { id: 1 } });
+  });
+  // 연결이 끊기면 EventSource 가 다시 연결해 같은 목록을 또 받는다 → 중복 표시되면 안 된다
+  const sse = (list: object[]) => `retry: 300\nevent: snapshot\ndata: ${JSON.stringify(list)}\n\n`;
+  await page.route('**/api/chat/stream**', (r) =>
+    r.fulfill({
+      headers: { 'content-type': 'text/event-stream' },
+      body: sse([
+        { id: 7, user: '다른시청자', text: '저도 보고 있어요', ts: Date.now() },
+        { id: 8, user: '나인척', text: '내가 보낸 것', ts: Date.now(), nonce: 'zzz' },
+      ]),
+    }),
+  );
+  await start(page, fixture([{ cmd: 'say', who: 'host', text: '대사' }]));
+  await expect(page.locator('#chat-list')).toContainText('저도 보고 있어요');
+  await page.waitForTimeout(1200); // 몇 번 다시 연결될 시간
+  await expect(page.locator('#chat-list .msg', { hasText: '저도 보고 있어요' })).toHaveCount(1);
+  await expect(page.locator('#chat-list .msg', { hasText: '다른시청자' })).toHaveCount(1);
+
+  await page.locator('#chat-input').fill('반가워요');
+  await page.locator('#chat-input').press('Enter');
+  await expect.poll(() => posted.length).toBe(1);
+  expect(posted[0]).toMatchObject({ script: 'demo', text: '반가워요' });
+  expect(String(posted[0].user)).toMatch(/^시청자\d{4}$/);
+  expect(String(posted[0].nonce)).toMatch(/^\w+$/);
+});
+
 test('운영 패널 즉석 대사가 다음 대사 앞에 끼워진다', async ({ page }) => {
   await start(
     page,
@@ -497,6 +551,8 @@ const voteScript = (seconds = 30, weights: [number, number] = [0, 1]) =>
   ]);
 
 async function openVote(page: Page, seconds?: number, weights?: [number, number]) {
+  // 봇 투표를 쓰므로 가상 시청자 채팅을 켠다 (기본은 꺼짐)
+  await page.addInitScript(() => localStorage.setItem('lt.admin', JSON.stringify({ bots: true })));
   await start(page, voteScript(seconds, weights));
   await typed(page);
   await stage(page).click();
