@@ -6,6 +6,7 @@ import './styles/home.css';
 
 import { SoundManager } from './audio/SoundManager';
 import { BotChat } from './chat/BotChat';
+import { LiveChat } from './chat/LiveChat';
 import { isBridgeMessage, openBridge, type BridgeMessage } from './chat/ChatBridge';
 import { CHAT_DEFAULTS, ChatPanel, type ChatSettings } from './chat/ChatPanel';
 import { DialogueBox, type DialogueSettings } from './dialogue/DialogueBox';
@@ -50,6 +51,13 @@ const DEFAULTS: Settings = {
 };
 const settings: Settings = store.get('lt.settings', DEFAULTS);
 const saveSettings = () => store.set('lt.settings', settings);
+
+/** 운영 설정. 가상 시청자 채팅(봇)은 기본으로 꺼져 있다 */
+interface AdminSettings {
+  bots: boolean;
+}
+const ADMIN_KEY = 'lt.admin';
+const adminSettings: AdminSettings = store.get(ADMIN_KEY, { bots: false });
 
 /* ---------------- 부트스트랩 ---------------- */
 async function boot() {
@@ -196,6 +204,14 @@ async function boot() {
 
   setupChatBridge(chat);
   chat.setNotice(file.meta.notice);
+
+  /* ---- 실제 시청자 채팅: 같은 방송을 보는 다른 시청자에게도 보인다 ---- */
+  // 방송 진행(대사·AI 대답·투표)은 브라우저마다 따로라서, 다른 시청자의 채팅은 보여 주기만 한다
+  const live = new LiveChat(SCRIPT_NAME, (m) =>
+    chat.add({ user: m.user, text: m.text, ts: m.ts, badges: m.user === live.nick ? ['me'] : [] }),
+  );
+  live.connect();
+
   chat.onSend((text) => {
     chat.add({ user: '시청자(나)', text, badges: ['me'] });
     // 투표 중 번호 채팅은 투표로 처리
@@ -204,6 +220,7 @@ async function boot() {
       vote.cast(ME, v);
       return;
     }
+    live.send(text);
     fire((t) => !!t.keyword && text.includes(t.keyword), { user: '시청자(나)' });
     freetalk.offer({ user: '시청자(나)', text, me: true });
   });
@@ -233,7 +250,7 @@ async function boot() {
     document.body.classList.add('started');
     stats.startedAt ||= Date.now();
     chat.add({ user: '', text: `${file.meta.channel} 님의 방송에 오신 것을 환영합니다!`, system: true });
-    bots.start();
+    if (adminSettings.bots) bots.start();
     runner.start();
   };
 
@@ -245,7 +262,7 @@ async function boot() {
   });
 
   setupPlayer({ gate, sound, dialogue, stage, chars, runner, vote, voice, startBroadcast });
-  setupAdmin({ runner, gate, dialogue, chars, stage, chat, vote, ai, voice, freetalk, hostId, file, donate, startBroadcast });
+  setupAdmin({ runner, gate, dialogue, chars, stage, chat, vote, ai, voice, freetalk, hostId, file, donate, startBroadcast, bots, stats });
 }
 
 /* ================================================================== */
@@ -629,6 +646,8 @@ function setupAdmin(x: {
   file: ScriptFile;
   donate: (u: string, a: number, t: string) => void;
   startBroadcast: () => void;
+  bots: BotChat;
+  stats: { startedAt: number };
 }) {
   const panel = $('#admin');
   toggleAdmin = () => (panel.hidden = !panel.hidden);
@@ -665,6 +684,16 @@ function setupAdmin(x: {
   panel.querySelectorAll<HTMLButtonElement>('[data-fx]').forEach((b) =>
     b.addEventListener('click', () => x.stage.effect(b.dataset.fx as 'shake' | 'flash' | 'cutin', '잠깐!')),
   );
+  // 가상 시청자 채팅 켜기/끄기 (기본 꺼짐). 실제 시청자 채팅은 이 설정과 관계없이 항상 보인다
+  const botsIn = $<HTMLInputElement>('#adm-bots');
+  botsIn.checked = adminSettings.bots;
+  botsIn.addEventListener('change', () => {
+    adminSettings.bots = botsIn.checked;
+    store.set(ADMIN_KEY, adminSettings);
+    if (!adminSettings.bots) x.bots.stop();
+    else if (x.stats.startedAt && x.runner.state !== 'ended') x.bots.start();
+    x.chat.add({ user: '', system: true, text: `가상 시청자 채팅을 ${adminSettings.bots ? '켰' : '껐'}습니다.` });
+  });
   $('#adm-donate').addEventListener('click', () => x.donate('테스트후원자', 3000, '운영 패널 후원 테스트!'));
   $('#adm-vote-close').addEventListener('click', () => x.vote.close());
 

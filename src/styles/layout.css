@@ -515,6 +515,21 @@ body.chat-off .chat {
   border: 1px solid var(--line);
   border-radius: 6px;
 }
+.admin-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.admin-check small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.admin-check input {
+  margin-left: auto;
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+}
 .admin-tip {
   margin: 10px 0 0;
   font-size: 12px;
