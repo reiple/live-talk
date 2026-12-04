@@ -926,7 +926,7 @@ function makeWav(seconds: number, rate = 16000) {
 }
 
 async function mockTts(page: Page, opts: { healthy?: boolean; seconds?: number } = {}) {
-  const bodies: { script: string; who: string; text: string }[] = [];
+  const bodies: { script: string; who: string; text: string; rate?: number }[] = [];
   await page.route('**/api/tts/health', (r) =>
     r.fulfill({ status: opts.healthy === false ? 503 : 200, json: { ok: opts.healthy !== false, model: 'mock-tts' } }),
   );
@@ -1007,6 +1007,31 @@ test('캐릭터 음성을 끄거나 TTS 서버가 없으면 효과음 방식으�
   await page.keyboard.press('Escape');
   await stage(page).click();
   await expect.poll(() => bodies.length).toBeGreaterThan(0);
+});
+
+test('음성 속도: 설정한 배율을 서버에 보내고, 바꾸면 다음 대사부터 적용된다', async ({ page }) => {
+  const bodies = await mockTts(page, { seconds: 1 });
+  await start(page, voiceScript(), { charMs: 40, auto: false, voiceRate: 1.5 });
+  await typed(page);
+  expect(bodies[0].rate).toBe(1.5);
+
+  await page.locator('#btn-settings').click();
+  await expect(page.locator('#set-rate')).toHaveValue('1.5');
+  await page.locator('#set-rate').selectOption('2');
+  await page.keyboard.press('Escape');
+  await stage(page).click();
+  await expect(text(page)).toHaveText('두 번째 대사');
+  await expect.poll(() => bodies.some((b) => b.text === '두 번째 대사' && b.rate === 2)).toBe(true);
+});
+
+test('자막 속도를 빠르게 하면 음성보다 자막이 먼저 다 나온다', async ({ page }) => {
+  await mockTts(page, { seconds: 4 });
+  await start(page, voiceScript(), { charMs: 10, auto: false });
+  // 음성(4초)에 맞추면 약 3.7초 걸리지만, 매우 빠름(보통의 4배)이면 1초 안팎
+  await expect(page.locator('.dlg-text .ch:not(.on)')).toHaveCount(0, { timeout: 2500 });
+  // 다음 표시는 음성이 끝날 때까지 기다린다
+  await expect(nextMark(page)).not.toHaveClass(/\bon\b/);
+  await typed(page);
 });
 
 test('TTS 서버가 없으면 요청하지 않고 효과음으로 진행한다', async ({ page }) => {

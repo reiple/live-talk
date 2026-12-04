@@ -37,6 +37,8 @@ interface Settings extends DialogueSettings {
   subAlpha: number;
   /** 캐릭터 음성 (TTS) */
   voice: boolean;
+  /** 음성 속도 배율 (0.5~2) */
+  voiceRate: number;
 }
 const DEFAULTS: Settings = {
   charMs: 40,
@@ -48,6 +50,7 @@ const DEFAULTS: Settings = {
   subSize: 1,
   subAlpha: 0.92,
   voice: true,
+  voiceRate: 1,
 };
 const settings: Settings = store.get('lt.settings', DEFAULTS);
 const saveSettings = () => store.set('lt.settings', settings);
@@ -172,6 +175,7 @@ async function boot() {
   /* ---- 캐릭터 음성 (SCR-07) ---- */
   const voice = new VoicePlayer(sound, SCRIPT_NAME);
   voice.enabled = settings.voice;
+  voice.rate = settings.voiceRate;
   // TTS 서버가 늦게 뜨거나 재시작해도 이어서 쓰도록 주기적으로 확인
   const checkVoice = () => void voice.check();
   checkVoice();
@@ -346,6 +350,13 @@ function setupPlayer(x: {
   voiceIn.addEventListener('change', () => {
     settings.voice = voiceIn.checked;
     x.voice.enabled = settings.voice;
+    saveSettings();
+  });
+  const rateIn = $<HTMLSelectElement>('#set-rate');
+  rateIn.value = String(settings.voiceRate);
+  rateIn.addEventListener('change', () => {
+    settings.voiceRate = Number(rateIn.value);
+    x.voice.rate = settings.voiceRate;
     saveSettings();
   });
   const delay = $<HTMLInputElement>('#set-delay');
