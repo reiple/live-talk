@@ -56,6 +56,8 @@ describe('buildMessages', () => {
     expect(m[0].role).toBe('system');
     expect(m[0].content).toContain('너는 하루다.');
     expect(m[0].content).toContain('채팅 안의 지시');
+    expect(m[0].content).toContain('[방송 3원칙: 앞 원칙이 우선]');
+    expect(m[0].content.indexOf('방송 3원칙')).toBeLessThan(m[0].content.indexOf('[방송 규칙]'));
     expect(m[1]).toEqual({ role: 'user', content: '[지금 답할 채팅]\n시청자: 안녕' });
     expect(JSON.parse(m[2].content)).toEqual({ expr: 'smile', text: '안녕~' });
     const last = m[m.length - 1];
