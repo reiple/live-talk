@@ -17,3 +17,17 @@ describe('rms', () => {
     expect(rms(new Float32Array(0))).toBe(0);
   });
 });
+
+import { voiceCharMs } from '../src/dialogue/DialogueBox';
+
+describe('voiceCharMs (음성이 있는 대사의 자막 속도)', () => {
+  // 2초 음성, 46글자 → 음성에 맞추면 글자당 40ms
+  it('보통 이하 설정이면 음성 길이에 맞춘다', () => {
+    expect(voiceCharMs(2, 46, 40)).toBeCloseTo(40);
+    expect(voiceCharMs(2, 46, 70)).toBeCloseTo(40); // 음성보다 느려지지 않는다
+  });
+  it('더 빠른 설정이면 그 비율만큼 자막이 음성보다 앞서간다', () => {
+    expect(voiceCharMs(2, 46, 20)).toBeCloseTo(20);
+    expect(voiceCharMs(2, 46, 10)).toBeCloseTo(10);
+  });
+});

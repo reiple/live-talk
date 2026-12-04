@@ -17,7 +17,7 @@ import { buildMessages, parseRequest, sanitizeReply, type AiPersona } from './re
 import { Warmer } from './warmup.ts';
 import { clientIp, trustedHops } from './clientIp.ts';
 import { ChatHub, isRoomName } from './chat.ts';
-import { cleanTtsText, loadTtsConfig, synthesize, ttsHealth, voiceFor } from './tts.ts';
+import { cleanRate, cleanTtsText, loadTtsConfig, synthesize, ttsHealth, ttsSpeed, voiceFor } from './tts.ts';
 
 const cfg = loadConfig();
 const ttsCfg = loadTtsConfig();
@@ -83,7 +83,9 @@ async function handleTts(req: IncomingMessage, res: ServerResponse) {
   } catch {
     return send(res, 404, { error: `스크립트를 찾을 수 없습니다: ${script}` });
   }
-  const { voice, speed } = voiceFor(chars, String(body.who ?? ''), ttsCfg);
+  const { voice, speed: charSpeed } = voiceFor(chars, String(body.who ?? ''), ttsCfg);
+  // 시청자가 고른 음성 속도 배율을 캐릭터 속도에 곱한다
+  const speed = ttsSpeed(charSpeed, cleanRate(body.rate ?? 1));
 
   const abort = new AbortController();
   res.on('close', () => {
