@@ -955,7 +955,8 @@ test('캐릭터 음성: 대사를 읽고, 글자 출력이 음성 길이에 맞�
   expect(elapsed).toBeGreaterThan(1200); // 음성이 끝날 때까지 기다린다
 
   // 서버로 보내는 문장: 대사 태그 제거, 화자 포함
-  expect(bodies[0]).toEqual({ script: 'demo', who: 'host', text: '어째서 그걸 알고 있는 거죠? 이 문장은 음성에 맞춰 출력됩니다' });
+  // 기본 음성 속도는 1.5배
+  expect(bodies[0]).toEqual({ script: 'demo', who: 'host', text: '어째서 그걸 알고 있는 거죠? 이 문장은 음성에 맞춰 출력됩니다', rate: 1.5 });
   // 다음 대사를 미리 요청
   await expect.poll(() => bodies.map((b) => b.text)).toContain('두 번째 대사');
 
@@ -1011,12 +1012,12 @@ test('캐릭터 음성을 끄거나 TTS 서버가 없으면 효과음 방식으�
 
 test('음성 속도: 설정한 배율을 서버에 보내고, 바꾸면 다음 대사부터 적용된다', async ({ page }) => {
   const bodies = await mockTts(page, { seconds: 1 });
-  await start(page, voiceScript(), { charMs: 40, auto: false, voiceRate: 1.5 });
+  await start(page, voiceScript(), { charMs: 40, auto: false, voiceRate: 1.25 });
   await typed(page);
-  expect(bodies[0].rate).toBe(1.5);
+  expect(bodies[0].rate).toBe(1.25);
 
   await page.locator('#btn-settings').click();
-  await expect(page.locator('#set-rate')).toHaveValue('1.5');
+  await expect(page.locator('#set-rate')).toHaveValue('1.25');
   await page.locator('#set-rate').selectOption('2');
   await page.keyboard.press('Escape');
   await stage(page).click();

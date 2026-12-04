@@ -50,7 +50,7 @@ const DEFAULTS: Settings = {
   subSize: 1,
   subAlpha: 0.92,
   voice: true,
-  voiceRate: 1,
+  voiceRate: 1.5,
 };
 const settings: Settings = store.get('lt.settings', DEFAULTS);
 const saveSettings = () => store.set('lt.settings', settings);
