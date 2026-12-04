@@ -2,6 +2,7 @@
 
 라이브 스트리밍 방송 화면처럼 꾸민 웹페이지입니다. 메인 플레이어에서 캐릭터가 버튜버처럼 방송하고, 대사는 비주얼 노벨식 대사창(자막)으로 출력됩니다.
 요구사항은 [REQUIREMENT.KO.md](REQUIREMENT.KO.md)를 참고하세요.
+캐릭터가 방송에서 지키는 원칙은 [docs/broadcast-principles.md](docs/broadcast-principles.md) (똑똑이 방송 3원칙)에 있습니다.
 
 ## 실행
 
