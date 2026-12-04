@@ -40,6 +40,7 @@ docker compose up -d --build web                                      # 이 PC �
 
 스크립트의 `freetalk` 명령이나 운영 패널의 **자유 대화 시작** 버튼을 누르면, 정해진 시간 동안 캐릭터가 시청자 채팅에 AI로 대답합니다.
 AI 서버가 꺼져 있으면 자유 대화만 건너뛰고 방송은 정상 진행됩니다.
+공급자별 설정, 전체 설정값, 동작, 문제 해결은 [docs/llm.md](docs/llm.md) 에 정리되어 있습니다.
 
 ```
 브라우저 ──/api──▶ Vite 프록시 ──▶ api 서버 (server/, :8787) ──▶ Ollama · vLLM · LM Studio 등 (로컬)
