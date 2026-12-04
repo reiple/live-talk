@@ -1,5 +1,5 @@
 /**
- * Live Talk AI 대화 서버 (의존성 없음, Node 24 이상에서 .ts 를 바로 실행)
+ * Live Talk AI 대화 서버 (Node 24 이상에서 .ts 를 바로 실행. Claude 를 쓸 때만 @anthropic-ai/sdk 필요)
  *
  *   GET  /api/health   LLM 연결 상태
  *   POST /api/reply    채팅 하나 → 캐릭터 대답 { expr, text }
@@ -9,7 +9,7 @@
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { join, resolve } from 'node:path';
-import { loadConfig } from './config.ts';
+import { describe, loadConfig } from './config.ts';
 import { complete, health, LlmError, loadModel } from './llm.ts';
 import { buildMessages, parseRequest, sanitizeReply, type AiPersona } from './reply.ts';
 import { Warmer } from './warmup.ts';
@@ -196,7 +196,7 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`[live-talk api] http://localhost:${PORT}  provider=${cfg.provider} model=${cfg.model} base=${cfg.baseUrl}`);
+  console.log(`[live-talk api] http://localhost:${PORT}  ${describe(cfg)}`);
   console.log(`[live-talk api] tts=${ttsCfg.baseUrl || '(꺼짐)'} model=${ttsCfg.model}`);
   void warmer.run();
 });

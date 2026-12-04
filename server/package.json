@@ -1,0 +1,9 @@
+{
+  "name": "live-talk-api",
+  "private": true,
+  "type": "module",
+  "description": "api 서버 Docker 이미지용 런타임 의존성. 로컬 LLM 만 쓰면 없어도 동작한다 (Claude 를 쓸 때만 SDK 를 불러옴)",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0"
+  }
+}

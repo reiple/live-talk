@@ -1,7 +1,9 @@
-# 로컬 LLM + AI 대화 API 서버
+# LLM + AI 대화 API 서버
 #
 #   Ollama (기본):  npm run ai:up                      (= docker compose --profile ollama up -d --build)
 #   vLLM 으로 전환: npm run ai:down && LLM_PROVIDER=vllm npm run ai:up
+#   클라우드 API:   .env 에 LLM_PROVIDER=openai|gemini|anthropic 와 키를 넣고 npm run ai:up
+#                   (해당 profile 이 없으므로 GPU 컨테이너 없이 api, tts 만 뜬다)
 #
 # LLM_PROVIDER 하나로 띄울 컨테이너(profile)와 api 서버의 주소/모델/옵션이 함께 바뀐다.
 # api 서버는 OpenAI 호환 API(/v1/chat/completions)만 쓰므로 Ollama, vLLM 둘 다 그대로 동작한다.
@@ -64,6 +66,8 @@ services:
   api:
     build: ./server
     ports: ["8787:8787"]
+    # openai-compatible 로 호스트 PC 의 LM Studio 등에 붙을 때 (Linux 에서도 host.docker.internal 사용)
+    extra_hosts: ["host.docker.internal:host-gateway"]
     environment:
       PORT: 8787
       LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
@@ -76,6 +80,10 @@ services:
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_EXTRA_BODY: ${LLM_EXTRA_BODY:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
+      # 클라우드 API 키 (LLM_PROVIDER 에 맞는 것만 읽음)
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       # TTS (비우면 음성 끔)
       TTS_BASE_URL: ${TTS_BASE_URL-http://tts:8880/v1}
       TTS_MODEL: ${TTS_MODEL:-melotts-kr}
