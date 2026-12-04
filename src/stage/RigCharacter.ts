@@ -1,12 +1,14 @@
 import type { CharacterDef } from '../script/types';
 import type { CharView } from './characters';
-import { RIG_NEUTRAL, rigExpr, type RigParams } from './rigPose';
+import { RIG_NEUTRAL, bounce, rigExpr, rigExprDrawn, type RigParams } from './rigPose';
+import { FACE_H, FACE_W, drawFace, faceKey, type FaceState } from './drawnFace';
 import { h, rand, reducedMotion } from '../util';
 
 /**
  * 3D 리그 캐릭터 — Blender 로 만든 리그(glTF, reiple/robot-rig-1)를 three.js 로 그린다.
  * 뼈: hips / chest / neck / head / shoulder·upperarm·forearm_L·R / antenna / eye_L·R
  * 셰이프키: blink_L·R, eyeSmile, mouthOpen, smile, pucker, browUp, browDown
+ * face: "drawn" 이면 얼굴 메시를 숨기고 머리 앞면에 그린 얼굴(drawnFace.ts)을 붙인다.
  *
  * three.js 는 이 캐릭터를 쓸 때만 따로 불러온다 (기본 번들에 포함되지 않음).
  */
@@ -16,6 +18,11 @@ type Three = typeof import('three');
 /** 캔버스 크기 = .char 박스 (스테이지 px) */
 const W = 645;
 const H = 860;
+
+/** 그린 얼굴: 얼굴 메시 재질(숨김), 머리 배율, 얼굴 판 위치·크기(모델 기준 m) */
+const FACE_MATS = ['EyeGlow', 'EyeCore', 'Brow', 'MouthDark', 'Teeth'];
+const DRAWN_HEAD_SCALE = 1.14;
+const FACE_PLANE = { y: 1.275, z: 0.202, w: 0.44 };
 
 const RATE: Record<keyof RigParams, number> = {
   yaw: 6,
@@ -49,7 +56,9 @@ export class RigCharacter implements CharView {
   /** 3D 를 못 쓰면(WebGL 없음, 모델 로드 실패) 대신 보여줄 캐릭터 */
   private fallback?: CharView;
   private exprName = 'normal';
-  private target: RigParams = rigExpr('normal');
+  private readonly drawn: boolean;
+  private target: RigParams;
+  private bounceAt = -10;
   private p: RigParams = { ...RIG_NEUTRAL };
   private gaze: [number, number] = [0, 0];
   private talking = false;
@@ -66,6 +75,8 @@ export class RigCharacter implements CharView {
     def: CharacterDef,
     private makeFallback: () => CharView,
   ) {
+    this.drawn = def.face === 'drawn';
+    this.target = this.expr('normal');
     this.el = h('div', 'char rig');
     this.canvas = h('canvas');
     this.canvas.width = W;
@@ -75,6 +86,10 @@ export class RigCharacter implements CharView {
       console.warn('3D 캐릭터를 불러오지 못해 기본 캐릭터로 대신합니다:', err);
       this.useFallback();
     });
+  }
+
+  private expr(name: string) {
+    return this.drawn ? rigExprDrawn(name) : rigExpr(name);
   }
 
   private useFallback() {
@@ -134,8 +149,9 @@ export class RigCharacter implements CharView {
 
     // 상반신 구도 (머리~허리). .char 박스 아래쪽은 대사창에 가려진다
     const camera = new THREE.PerspectiveCamera(24, W / H, 0.05, 30);
-    camera.position.set(0.08, 1.12, 3.0);
-    camera.lookAt(0, 1.0, 0);
+    // 그린 얼굴은 머리가 커지므로 안테나가 잘리지 않게 조금 위를 본다
+    camera.position.set(0.08, this.drawn ? 1.26 : 1.12, 3.0);
+    camera.lookAt(0, this.drawn ? 1.14 : 1.0, 0);
 
     const gltf = await new GLTFLoader().loadAsync(src);
     if (this.dead) {
@@ -164,17 +180,45 @@ export class RigCharacter implements CharView {
     type Rest = {
       q: import('three').Quaternion;
       p: import('three').Vector3;
+      s: import('three').Vector3;
       parent: import('three').Quaternion;
       parentInv: import('three').Quaternion;
     };
     const rest: Record<string, Rest> = {};
     for (const [n, b] of Object.entries(bones)) {
       const parent = b.parent!.getWorldQuaternion(new THREE.Quaternion());
-      rest[n] = { q: b.quaternion.clone(), p: b.position.clone(), parent, parentInv: parent.clone().invert() };
+      rest[n] = {
+        q: b.quaternion.clone(),
+        p: b.position.clone(),
+        s: b.scale.clone(),
+        parent,
+        parentInv: parent.clone().invert(),
+      };
     }
     if (mats.EyeGlow) mats.EyeGlow.emissiveIntensity = 2.6;
     if (mats.EyeCore) mats.EyeCore.emissiveIntensity = 3.0;
     if (mats.Grille) mats.Grille.emissive.set('#d9ff7a');
+
+    // 그린 얼굴: 머리 뼈에 캔버스 텍스처 판을 붙인다 (머리를 키우기 전 원래 자세 기준으로 위치를 잡는다)
+    let face: { tex: import('three').CanvasTexture; ctx: CanvasRenderingContext2D; key: string } | undefined;
+    let facePlane: import('three').Mesh | undefined;
+    if (this.drawn) {
+      for (const n of FACE_MATS) if (mats[n]) mats[n].visible = false;
+      const fc = document.createElement('canvas');
+      fc.width = FACE_W;
+      fc.height = FACE_H;
+      const tex = new THREE.CanvasTexture(fc);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      facePlane = new THREE.Mesh(
+        new THREE.PlaneGeometry(FACE_PLANE.w, FACE_PLANE.w * (FACE_H / FACE_W)),
+        new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false }),
+      );
+      facePlane.position.copy(bones.head.worldToLocal(new THREE.Vector3(0, FACE_PLANE.y, FACE_PLANE.z)));
+      facePlane.quaternion.copy(bones.head.getWorldQuaternion(new THREE.Quaternion()).invert());
+      bones.head.add(facePlane);
+      face = { tex, ctx: fc.getContext('2d')!, key: '' };
+    }
 
     const _q = new THREE.Quaternion();
     const _q2 = new THREE.Quaternion();
@@ -259,6 +303,23 @@ export class RigCharacter implements CharView {
       poseBone('forearm_R', -0.18 - 0.7 * pt, 0, -0.02 - 0.3 * pt);
       poseBone('antenna', 0, 0, 0);
 
+      if (face) {
+        // 표정이 바뀌면 몸이 한 번 통 튄다: 위로 튈 때 머리가 길쭉, 내려앉을 때 납작
+        const b = bounce(t - this.bounceAt) * calm;
+        offsetBone('hips', 0, 0.022 * b, 0);
+        bones.head.scale
+          .copy(rest.head.s)
+          .multiplyScalar(DRAWN_HEAD_SCALE)
+          .multiply(_v.set(1 - 0.035 * b, 1 + 0.05 * b, 1 - 0.035 * b));
+        const fs: FaceState = { expr: this.exprName, gazeX: P.gazeX, gazeY: P.gazeY, open: P.eye, talk: P.mouth };
+        const key = faceKey(fs);
+        if (key !== face.key) {
+          face.key = key;
+          drawFace(face.ctx, fs);
+          face.tex.needsUpdate = true;
+        }
+      }
+
       for (const s of ['L', 'R']) offsetBone('eye_' + s, P.gazeX * 0.016, -P.gazeY * 0.012, 0);
 
       setMorph('blink_L', 1 - clamp(P.eye, 0, 1));
@@ -283,6 +344,9 @@ export class RigCharacter implements CharView {
       renderer.forceContextLoss();
       envTex.dispose();
       pmrem.dispose();
+      face?.tex.dispose();
+      facePlane?.geometry.dispose();
+      (facePlane?.material as import('three').Material | undefined)?.dispose();
       model.traverse((o) => {
         const mesh = o as import('three').Mesh;
         if (!mesh.isMesh) return;
@@ -327,6 +391,8 @@ export class RigCharacter implements CharView {
     const goal: RigParams = {
       ...T,
       yaw: T.yaw + gx * 0.4,
+      // 그린 얼굴로 웃을 때는 좌우로 흔들흔들
+      roll: T.roll + (this.drawn && this.exprName === 'smile' && !reducedMotion() ? Math.sin(t * 2.4) * 0.05 : 0),
       pitch: T.pitch + gy * 0.25,
       gazeX: clamp(T.gazeX + gx, -1, 1),
       gazeY: clamp(T.gazeY + gy, -1, 1),
@@ -342,8 +408,9 @@ export class RigCharacter implements CharView {
   }
 
   setExpr(name: string) {
+    if (name !== this.exprName) this.bounceAt = performance.now() / 1000;
     this.exprName = name;
-    this.target = rigExpr(name);
+    this.target = this.expr(name);
     this.fallback?.setExpr(name);
   }
 

@@ -57,3 +57,30 @@ export const RIG_EXPRS: Record<string, Partial<RigParams>> = {
 export function rigExpr(name: string): RigParams {
   return { ...RIG_NEUTRAL, ...(RIG_EXPRS[name] ?? RIG_EXPRS.normal) };
 }
+
+/**
+ * 그린 얼굴(face: "drawn")용 몸·고개 값. 얼굴 셰이프키는 쓰지 않는다.
+ * 노려보기·고개 푹 숙이기 대신 고개 갸웃과 볼 부풀리기 쪽으로 (docs/cute-direction.md)
+ */
+export const RIG_EXPRS_DRAWN: Record<string, Partial<RigParams>> = {
+  normal: { roll: 0.05 },
+  smile: { roll: 0.14, pitch: -0.06, glow: 0.12 },
+  angry: { roll: -0.1, pitch: 0.02, yaw: 0.12, glow: 0.02 },
+  surprised: { pitch: -0.14, glow: 0.2 },
+  thinking: { gazeX: -0.6, gazeY: -0.7, roll: -0.2, yaw: 0.12 },
+  point: { gazeX: 0.5, yaw: -0.18, roll: 0.08, point: 1 },
+  sad: { gazeY: 0.5, pitch: 0.12, roll: 0.16, glow: 0 },
+};
+
+export function rigExprDrawn(name: string): RigParams {
+  return { ...RIG_NEUTRAL, ...(RIG_EXPRS_DRAWN[name] ?? RIG_EXPRS_DRAWN.normal) };
+}
+
+/**
+ * 표정이 바뀔 때 몸이 한 번 통 튀는 정도. 경과 시간(초) → -1~1 감쇠 진동.
+ * 0.6초쯤이면 거의 멈춘다.
+ */
+export function bounce(elapsed: number) {
+  if (!(elapsed >= 0) || elapsed > 1.2) return 0;
+  return Math.exp(-6 * elapsed) * Math.sin(elapsed * 16);
+}
