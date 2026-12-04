@@ -36,13 +36,14 @@ docker compose up -d --build web                                      # 이 PC �
 - api 서버는 요청 제한(IP 당 분당 30회)에 쓸 접속자 IP 를 `TRUST_PROXY` 단수만큼 `X-Forwarded-For` 에서 읽습니다. docker compose 의 api 는 기본 `1` (웹 컨테이너 뒤). api 포트(8787)를 외부에 직접 열면 헤더 위조로 제한을 피할 수 있으므로 `TRUST_PROXY=0` 으로 두거나 포트를 닫습니다.
 - 캐릭터 설정은 api 서버가 자기 쪽 `SCRIPTS_DIR` 에서 읽으므로, 웹 이미지와 api 서버의 `public/scripts` 를 같은 버전으로 맞춥니다.
 
-## AI 자유 대화 (로컬 LLM)
+## AI 자유 대화 (로컬 LLM 또는 클라우드 API)
 
 스크립트의 `freetalk` 명령이나 운영 패널의 **자유 대화 시작** 버튼을 누르면, 정해진 시간 동안 캐릭터가 시청자 채팅에 AI로 대답합니다.
 AI 서버가 꺼져 있으면 자유 대화만 건너뛰고 방송은 정상 진행됩니다.
 
 ```
-브라우저 ──/api──▶ Vite 프록시 ──▶ api 서버 (server/, :8787) ──OpenAI 호환 API──▶ Ollama (:11434) 또는 vLLM (:8000)
+브라우저 ──/api──▶ Vite 프록시 ──▶ api 서버 (server/, :8787) ──▶ Ollama · vLLM · LM Studio 등 (로컬)
+                                                            └──▶ ChatGPT · Gemini · Claude (클라우드 API)
 ```
 
 ### 실행
@@ -79,7 +80,36 @@ LLM_PROVIDER=vllm npm run ai:up     # vLLM + api 서버 (Ollama 는 뜨지 않�
 
 예시는 [.env.example](.env.example). 8GB GPU에서 vLLM은 4B 압축(AWQ) 모델부터 권장합니다 (vLLM 은 GPU 메모리를 미리 확보하므로 `VLLM_GPU_MEM`, `VLLM_MAX_MODEL_LEN` 으로 조절).
 
-Docker 없이 api 서버만 실행할 수도 있습니다 (Node 24 이상, 의존성 없음): `npm run server`
+### 클라우드 API (ChatGPT, Gemini, Claude) 또는 다른 로컬 서버
+
+GPU 없이 클라우드 모델을 쓰거나, LM Studio·llama.cpp 같은 다른 OpenAI 호환 서버에 붙일 수 있습니다. `.env` 에서 `LLM_PROVIDER` 와 키를 지정합니다.
+
+| `LLM_PROVIDER` | 키 | 기본 모델 | 기본 옵션 | 호출 방식 |
+|---|---|---|---|---|
+| `openai` (ChatGPT) | `OPENAI_API_KEY` | `gpt-5-mini` | `{"reasoning_effort":"low"}` | OpenAI API |
+| `gemini` | `GEMINI_API_KEY` ([Google AI Studio](https://aistudio.google.com/apikey)) | `gemini-2.5-flash` | `{"reasoning_effort":"low"}` | Gemini 의 OpenAI 호환 주소 |
+| `anthropic` (Claude) | `ANTHROPIC_API_KEY` | `claude-opus-5-5` | `{"effort":"low"}` | 공식 SDK (`@anthropic-ai/sdk`) |
+| `openai-compatible` | 필요하면 `LLM_API_KEY` | `local-model` | 없음 | `LLM_BASE_URL` 의 OpenAI 호환 API (기본 LM Studio `http://localhost:1234/v1`) |
+
+```bash
+# .env
+LLM_PROVIDER=gemini
+GEMINI_API_KEY=...
+# LLM_MODEL=gemini-2.5-flash-lite   (모델을 바꿀 때)
+```
+
+```bash
+npm run ai:up      # 클라우드 공급자는 GPU 컨테이너 없이 api, tts 만 뜬다
+```
+
+- 모델은 `LLM_MODEL`, 공급자별 옵션은 `LLM_EXTRA_BODY` (JSON) 로 바꿉니다. 추론 모델이 아닌 OpenAI·Gemini 모델(예: `gpt-4.1-mini`)은 `reasoning_effort` 를 받지 않으므로 `LLM_EXTRA_BODY={}` 로 둡니다. Claude 의 `effort` 는 `low`~`max` 이고, Haiku 4.5 처럼 effort 를 받지 않는 모델은 `LLM_EXTRA_BODY={}` 로 둡니다.
+- Claude 응답 속도를 우선하면 `LLM_MODEL=claude-haiku-5-5` 처럼 더 작은 모델로 바꿀 수 있습니다.
+- Claude 에서 지원하는 모델(Opus 5.5 등)은 안전 판단으로 대답을 거절하면 서버 쪽에서 다른 모델로 이어서 대답하도록(`fallbacks`) 켜 둡니다.
+- 클라우드는 미리 올릴 모델이 없으므로 시작 시 키와 모델만 확인합니다. 키가 틀리면 `/api/health` 의 `error` 에 `API 키 오류` 가 표시됩니다.
+- docker compose 안의 api 서버에서 호스트 PC 의 LM Studio 에 붙을 때는 `LLM_BASE_URL=http://host.docker.internal:1234/v1`.
+- API 키는 `.env` 에만 두고 git 에 올리지 않습니다 (`.gitignore` 에 포함).
+
+Docker 없이 api 서버만 실행할 수도 있습니다 (Node 24 이상): `npm run server`. 로컬 LLM 은 외부 의존성 없이 동작하고, Claude 를 쓸 때만 `npm install` 로 받은 `@anthropic-ai/sdk` 를 불러옵니다.
 
 ### 스크립트 설정
 

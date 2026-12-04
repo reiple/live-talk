@@ -10,7 +10,7 @@ export type WarmState = 'waiting' | 'loading' | 'ready';
 
 export interface WarmerDeps {
   /** LLM 서버 연결 + 모델 준비 여부 */
-  check(): Promise<{ reachable: boolean; modelReady: boolean }>;
+  check(): Promise<{ reachable: boolean; modelReady: boolean; error?: string }>;
   /** 모델을 올리는 작은 요청 */
   load(): Promise<void>;
   sleep(ms: number): Promise<void>;
@@ -50,10 +50,11 @@ export class Warmer {
   async run(): Promise<void> {
     let lastLog = 0;
     while (!this.stopped) {
-      const h = await this.d.check().catch((e: Error) => ({ reachable: false, modelReady: false, err: e.message }));
+      const h = await this.d.check().catch((e: Error) => ({ reachable: false, modelReady: false, error: e.message }));
       if (!h.reachable || !h.modelReady) {
         this.state = 'waiting';
-        this.error = !h.reachable ? '연결 안 됨' : '모델 없음 (다운로드 중일 수 있음)';
+        // 클라우드 API 는 키 오류 등 구체적인 이유를 알려 준다
+        this.error = !h.reachable ? '연결 안 됨' : (h.error ?? '모델 없음 (다운로드 중일 수 있음)');
         if (this.d.now() - lastLog > 30_000) {
           this.d.log(`[warmup] ${this.message}`);
           lastLog = this.d.now();
