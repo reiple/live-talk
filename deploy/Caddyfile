@@ -1,0 +1,5 @@
+# DOMAIN 의 A 레코드가 서버 IP 를 가리키면 Let's Encrypt 인증서를 자동으로 받고 갱신한다.
+# HTTP 요청은 HTTPS 로 넘긴다. SSE(/api/chat/stream) 는 caddy 가 자동으로 바로바로 흘려보낸다.
+{$DOMAIN} {
+	reverse_proxy web:80
+}

@@ -36,6 +36,20 @@ docker compose up -d --build web                                      # 이 PC �
 - api 서버는 요청 제한(IP 당 분당 30회)에 쓸 접속자 IP 를 `TRUST_PROXY` 단수만큼 `X-Forwarded-For` 에서 읽습니다. docker compose 의 api 는 기본 `1` (웹 컨테이너 뒤). api 포트(8787)를 외부에 직접 열면 헤더 위조로 제한을 피할 수 있으므로 `TRUST_PROXY=0` 으로 두거나 포트를 닫습니다.
 - 캐릭터 설정은 api 서버가 자기 쪽 `SCRIPTS_DIR` 에서 읽으므로, 웹 이미지와 api 서버의 `public/scripts` 를 같은 버전으로 맞춥니다.
 
+## 자동 배포 (personal-server)
+
+`main` 에 머지되면 GitHub Actions([.github/workflows/deploy.yml](.github/workflows/deploy.yml))가 테스트 → 이미지 빌드 → 서버 배포를 합니다. Actions 탭에서 **Run workflow** 로 직접 실행할 수도 있습니다.
+
+```
+브라우저 ──HTTPS──▶ caddy (Let's Encrypt 자동) ──▶ web (nginx) ──/api──▶ api
+```
+
+- 서버 사양(1 vCPU, 1GB)이 작아 이미지는 Actions 에서 빌드해 `docker save` → `scp` → `docker load` 로 옮깁니다. LLM/TTS 는 띄우지 않으므로 AI 자유 대화와 음성은 꺼지고, 실시간 시청자 채팅은 동작합니다.
+- 서버의 `~/live-talk/` 에 [deploy/](deploy/) 의 파일과 `scripts/`(= `public/scripts`)가 올라가고 [deploy/remote-deploy.sh](deploy/remote-deploy.sh) 가 컨테이너를 바꿉니다.
+- 필요한 설정 (Settings → Secrets and variables → Actions): secrets `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`(배포 전용 키), `DEPLOY_KNOWN_HOSTS`(`ssh-keyscan` 결과), variable `DEPLOY_DOMAIN`.
+- 도메인의 A 레코드가 서버 IP 를 가리켜야 HTTPS 인증서가 발급됩니다. 레코드를 나중에 추가해도 caddy 가 다시 시도합니다.
+- 외부 LLM 을 붙이려면 서버의 `~/live-talk/.env` 에 `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` 를 넣고 `docker compose up -d` 합니다 (배포 때 지워지지 않음).
+
 ## 시청자 채팅
 
 - **실제 시청자 채팅**: 시청자가 입력한 채팅은 api 서버가 같은 방송(`script`)을 보는 다른 시청자에게 나눠 줍니다 (`GET /api/chat/stream` SSE, `POST /api/chat`). 새로 들어온 시청자는 최근 채팅 50개를 먼저 받습니다. 닉네임은 브라우저마다 `시청자1234` 처럼 정해져 저장됩니다.

@@ -1,0 +1,70 @@
+# personal-server 배포용 (GitHub Actions 가 main 에 머지될 때 자동으로 올린다. .github/workflows/deploy.yml)
+#
+#   브라우저 ──HTTPS──▶ caddy (:80/:443, Let's Encrypt 자동) ──▶ web (nginx, 정적 화면 + /api 프록시) ──▶ api (:8787)
+#
+# 서버 사양(1 vCPU, 1GB)으로는 LLM/TTS 를 돌릴 수 없어 web + api 만 띄운다.
+# AI 자유 대화와 음성은 꺼진 채로 동작하고, 실시간 시청자 채팅은 api 가 나눠 준다.
+# 이미지는 Actions 에서 빌드해 docker load 로 올리므로 여기서는 빌드하지 않는다.
+# 값(IMAGE_TAG, DOMAIN)은 배포 스크립트가 같은 폴더의 .env 에 써 둔다.
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN 이 필요합니다}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [web]
+    mem_limit: 128m
+    restart: unless-stopped
+    logging: *logging
+
+  web:
+    image: live-talk-web:${IMAGE_TAG:?IMAGE_TAG 가 필요합니다}
+    environment:
+      API_URL: http://api:8787
+    depends_on: [api]
+    mem_limit: 64m
+    restart: unless-stopped
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  api:
+    image: live-talk-api:${IMAGE_TAG:?IMAGE_TAG 가 필요합니다}
+    environment:
+      PORT: 8787
+      # 외부 LLM 을 붙이려면 서버의 .env 에 LLM_BASE_URL / LLM_MODEL / LLM_API_KEY 를 넣는다 (비우면 AI 자유 대화 꺼짐)
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_TIMEOUT_MS: ${LLM_TIMEOUT_MS:-20000}
+      TTS_BASE_URL: "" # 음성 끔 (브라우저는 효과음으로 진행)
+      # X-Forwarded-For 를 붙이는 프록시가 caddy, web(nginx) 2단
+      TRUST_PROXY: 2
+      SCRIPTS_DIR: /app/scripts
+    volumes:
+      - ./scripts:/app/scripts:ro
+    mem_limit: 256m
+    restart: unless-stopped
+    logging: *logging
+    healthcheck:
+      # LLM 이 없으면 /api/health 는 503 이므로, 서버가 응답하는지만 본다
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/health').then(r=>process.exit(r.status<600?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+volumes:
+  caddy_data: {}
+  caddy_config: {}

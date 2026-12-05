@@ -1,0 +1,104 @@
+# main 에 머지(push)되면 테스트 → 이미지 빌드 → personal-server 에 배포.
+#
+# 필요한 설정 (Settings → Secrets and variables → Actions)
+#   secrets.DEPLOY_HOST         서버 주소
+#   secrets.DEPLOY_USER         ssh 계정 (docker 그룹이어야 함)
+#   secrets.DEPLOY_SSH_KEY      배포 전용 ssh 개인 키
+#   secrets.DEPLOY_KNOWN_HOSTS  서버 호스트 키 (ssh-keyscan 결과)
+#   vars.DEPLOY_DOMAIN          서비스 도메인 (A 레코드가 서버 IP 를 가리켜야 HTTPS 인증서가 발급됨)
+#
+# 서버 사양이 작아 이미지는 여기서 빌드하고 docker save → scp → docker load 로 옮긴다 (레지스트리 안 씀).
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# 배포가 겹치지 않게 차례로 실행 (진행 중인 배포는 취소하지 않음)
+concurrency:
+  group: deploy-personal-server
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build # 타입 검사 포함
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    environment:
+      name: personal-server
+      url: https://${{ vars.DEPLOY_DOMAIN }}
+    env:
+      IMAGE_TAG: ${{ github.sha }}
+      DEPLOY_DIR: live-talk # 서버 홈 디렉터리 아래
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 이미지 빌드
+        run: |
+          docker build -f web/Dockerfile -t "live-talk-web:$IMAGE_TAG" .
+          docker build -t "live-talk-api:$IMAGE_TAG" server
+          docker save "live-talk-web:$IMAGE_TAG" "live-talk-api:$IMAGE_TAG" | gzip > images.tar.gz
+          ls -lh images.tar.gz
+
+      - name: 배포 묶음 만들기
+        run: |
+          mkdir -p bundle/scripts
+          cp deploy/docker-compose.yml deploy/Caddyfile deploy/remote-deploy.sh bundle/
+          cp -r public/scripts/. bundle/scripts/
+          tar czf bundle.tgz -C bundle .
+
+      - name: ssh 설정
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host target
+            HostName ${{ secrets.DEPLOY_HOST }}
+            User ${{ secrets.DEPLOY_USER }}
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            ServerAliveInterval 30
+            # 서버 ufw 가 ssh 연속 접속을 막으므로(limit) 연결 하나를 모든 ssh/scp 가 함께 쓴다
+            ControlMaster auto
+            ControlPath ~/.ssh/cm-%C
+            ControlPersist 10m
+          EOF
+
+      - name: 서버로 올리기
+        run: |
+          ssh target "mkdir -p ~/$DEPLOY_DIR"
+          scp images.tar.gz bundle.tgz "target:~/$DEPLOY_DIR/"
+          # scripts/ 는 통째로 바꿔 지워진 스크립트가 남지 않게 한다
+          ssh target "cd ~/$DEPLOY_DIR && rm -rf scripts && tar xzf bundle.tgz && rm bundle.tgz && chmod +x remote-deploy.sh"
+
+      - name: 배포
+        env:
+          DOMAIN: ${{ vars.DEPLOY_DOMAIN }}
+        run: ssh target "cd ~/$DEPLOY_DIR && IMAGE_TAG='$IMAGE_TAG' DOMAIN='$DOMAIN' ./remote-deploy.sh"
+
+      - name: ssh 키 지우기
+        if: always()
+        run: |
+          ssh -O exit target 2>/dev/null || true
+          rm -f ~/.ssh/deploy_key
