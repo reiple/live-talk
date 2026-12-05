@@ -49,7 +49,8 @@ services:
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_TIMEOUT_MS: ${LLM_TIMEOUT_MS:-20000}
-      TTS_BASE_URL: "" # 음성 끔 (브라우저는 효과음으로 진행)
+      # 음성: 이 PC 의 tts 를 SSH 터널 → tts-relay 로 받는다. 터널이 끊기면 브라우저는 효과음으로 진행
+      TTS_BASE_URL: http://tts-relay:8880/v1
       # X-Forwarded-For 를 붙이는 프록시가 caddy, web(nginx) 2단
       TRUST_PROXY: 2
       SCRIPTS_DIR: /app/scripts
@@ -64,6 +65,29 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
+
+  # 이 PC(WSL)가 SSH 역방향 터널로 만든 유닉스 소켓(./tts-tunnel/tts.sock)을 api 가 쓸 TCP(:8880)로 잇는다.
+  # 터널 쪽 설정: deploy/tts-tunnel/live-talk-tts-tunnel.service
+  # 터널이 비정상으로 끊기면 소켓 파일이 남아 다음 접속이 실패하므로(sshd StreamLocalBindUnlink 기본값 no),
+  # 아무도 듣지 않는 소켓은 지운다.
+  tts-relay:
+    image: alpine/socat:1.8.0.3
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        S=/tunnel/tts.sock
+        while true; do
+          if [ -S "$$S" ] && ! socat -u OPEN:/dev/null "UNIX-CONNECT:$$S" 2>/dev/null; then
+            echo "[tts-relay] 끊긴 소켓 정리"; rm -f "$$S"
+          fi
+          sleep 10
+        done &
+        exec socat TCP-LISTEN:8880,fork,reuseaddr "UNIX-CONNECT:$$S"
+    volumes:
+      - ./tts-tunnel:/tunnel
+    mem_limit: 32m
+    restart: unless-stopped
+    logging: *logging
 
 volumes:
   caddy_data: {}

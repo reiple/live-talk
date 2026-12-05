@@ -1,0 +1,29 @@
+# 이 PC(WSL)의 tts 컨테이너(:8880)를 personal-server 로 잇는 SSH 역방향 터널 (systemd 사용자 서비스)
+#
+# 서버 쪽 끝은 포트가 아닌 유닉스 소켓(~/live-talk/tts-tunnel/tts.sock)이라 외부에 열리는 포트가 없다.
+# 서버의 tts-relay 컨테이너가 이 소켓을 api 에 잇는다 (deploy/docker-compose.yml).
+#
+# 설치:
+#   cp deploy/tts-tunnel/live-talk-tts-tunnel.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now live-talk-tts-tunnel
+#   loginctl enable-linger $USER   # 로그인하지 않아도 유지 (한 번)
+#
+# 필요한 것: ~/.ssh/live_talk_tts_tunnel 키 (서버 authorized_keys 에
+#   restrict,port-forwarding,command="/bin/sleep infinity" 제한으로 등록), known_hosts 에 서버 호스트 키
+[Unit]
+Description=live-talk TTS reverse tunnel to personal-server
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/ssh -N -T \
+  -i %h/.ssh/live_talk_tts_tunnel -o IdentitiesOnly=yes -o BatchMode=yes \
+  -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes \
+  -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ConnectTimeout=15 \
+  -R /home/trsprs/live-talk/tts-tunnel/tts.sock:127.0.0.1:8880 \
+  trsprs@165.245.182.248
+# 서버 ufw 가 ssh 연속 접속을 제한(30초 6회)하므로 재접속 간격을 둔다
+Restart=always
+RestartSec=20
+
+[Install]
+WantedBy=default.target

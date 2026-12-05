@@ -44,7 +44,12 @@ docker compose up -d --build web                                      # 이 PC �
 브라우저 ──HTTPS──▶ caddy (Let's Encrypt 자동) ──▶ web (nginx) ──/api──▶ api
 ```
 
-- 서버 사양(1 vCPU, 1GB)이 작아 이미지는 Actions 에서 빌드해 `docker save` → `scp` → `docker load` 로 옮깁니다. LLM/TTS 는 띄우지 않으므로 AI 자유 대화와 음성은 꺼지고, 실시간 시청자 채팅은 동작합니다.
+- 서버 사양(1 vCPU, 1GB)이 작아 이미지는 Actions 에서 빌드해 `docker save` → `scp` → `docker load` 로 옮깁니다. LLM 은 띄우지 않으므로 AI 자유 대화는 꺼지고, 실시간 시청자 채팅은 동작합니다.
+- **음성(TTS)** 은 이 PC(WSL)의 tts 컨테이너를 SSH 역방향 터널로 서버에 잇습니다. 서버 쪽 끝은 유닉스 소켓이라 외부에 열리는 포트가 없고, 서버의 `tts-relay` 컨테이너가 api 에 잇습니다. 이 PC 가 꺼져 있으면 브라우저는 효과음으로 진행합니다.
+  ```
+  api ──▶ tts-relay (서버) ──▶ ~/live-talk/tts-tunnel/tts.sock ⇐ ssh -R ⇐ WSL ──▶ tts (:8880)
+  ```
+  터널은 systemd 사용자 서비스 [deploy/tts-tunnel/live-talk-tts-tunnel.service](deploy/tts-tunnel/live-talk-tts-tunnel.service) 로 띄웁니다 (설치 방법은 파일 머리말). 상태: `systemctl --user status live-talk-tts-tunnel`
 - 서버의 `~/live-talk/` 에 [deploy/](deploy/) 의 파일과 `scripts/`(= `public/scripts`)가 올라가고 [deploy/remote-deploy.sh](deploy/remote-deploy.sh) 가 컨테이너를 바꿉니다.
 - 필요한 설정 (Settings → Secrets and variables → Actions): secrets `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`(배포 전용 키), `DEPLOY_KNOWN_HOSTS`(`ssh-keyscan` 결과), variable `DEPLOY_DOMAIN`.
 - 도메인의 A 레코드가 서버 IP 를 가리켜야 HTTPS 인증서가 발급됩니다. 레코드를 나중에 추가해도 caddy 가 다시 시도합니다.
