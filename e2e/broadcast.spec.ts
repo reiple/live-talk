@@ -88,6 +88,32 @@ test('방송 시작 전 외형을 선택하면 2D 리그가 표정과 움직임�
   await expect(page.locator('.char.rig2')).toHaveCount(0);
 });
 
+test('모드 2를 선택하면 자체 그림으로 투명한 2D 리그를 그리고 음량에 맞춰 입을 움직인다', async ({ page }) => {
+  await open(page, fixture([{ cmd: 'show', who: 'host', expr: 'smile' }, { cmd: 'say', who: 'host', text: '안녕하세요' }]),
+    { ...MANUAL, voice: false });
+  await page.getByRole('radio', { name: /모드 2/ }).check();
+  const assets = page.waitForResponse((r) => r.url().endsWith('/rigs/mod2/assets/expr-smile.webp') && r.ok());
+  await page.locator('#start-overlay').click();
+  await assets;
+  const frame = page.locator('.char.rig2 iframe');
+  await expect(frame).toHaveAttribute('src', '/rigs/mod1/index.html?embed=1&rig=mod2');
+  const canvas = page.frameLocator('.char.rig2 iframe').locator('#cv');
+  await expect(canvas).toHaveAttribute('data-ready', 'true');
+  await expect(canvas).toHaveAttribute('data-expr', 'smile');
+  await expect(page.locator('.char.rig2 > canvas')).toBeVisible();
+  await expect.poll(() => page.locator('.char.rig2 > canvas').evaluate((c: HTMLCanvasElement) => {
+    const ctx = c.getContext('2d')!;
+    return [ctx.getImageData(0, 0, 1, 1).data[3], ctx.getImageData(450, 290, 1, 1).data[3]];
+  })).toEqual([0, 255]);
+  await typed(page);
+  await frame.evaluate((iframe: HTMLIFrameElement) => iframe.contentWindow!.postMessage(
+    { type: 'rig2-pose', expr: 'smile', mouth: 0.8 }, location.origin,
+  ));
+  await expect(canvas).toHaveAttribute('data-mouth', '0.8');
+  await page.reload();
+  await expect(page.getByRole('radio', { name: /모드 2/ })).toBeChecked();
+});
+
 test('내장 2D 외형을 선택하면 모델 대신 SVG 캐릭터가 진행한다', async ({ page }) => {
   await open(page, fixture([{ cmd: 'show', who: 'host' }, { cmd: 'say', who: 'host', text: '안녕' }], {
     characters: { host: { name: '하루', model: '/models/robot.glb' } },

@@ -69,12 +69,14 @@
 const $ = (s, r = document) => r.querySelector(s);
 // live-talk 임베드: 원본의 WebGL 리그/에셋을 유지하고 방송 pose 신호로 구동한다.
 const embed = new URLSearchParams(location.search).has('embed');
+const rigId = new URLSearchParams(location.search).get('rig') === 'mod2' ? 'mod2' : 'mod1';
+const assetBase = rigId === 'mod2' ? '../mod2/assets/' : 'assets/';
 if (embed) document.body.classList.add('embed');
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const damp = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
-const rig = await (await fetch("assets/rig.json")).json();
+const rig = await (await fetch(assetBase + "rig.json")).json();
 const [IW, IH] = rig.size;
 
 // ---------------------------------------------------------------- 표정 설정
@@ -82,7 +84,7 @@ const [IW, IH] = rig.size;
 const EXPR_CFG = {
   neutral:  { mouth: "mouthO",   blink: [1, 1] },
   smile:    { mouth: "mouthBig", blink: [1, 1] },
-  laugh:    { mouth: null,       blink: [0, 0] },
+  laugh:    { mouth: "mouthBig", blink: [1, 1] },
   wink:     { mouth: "mouthBig", blink: [0, 1] },
   surprise: { mouth: null,       blink: [1, 1] },
   shy:      { mouth: "mouthO",   blink: [1, 1] },
@@ -223,7 +225,8 @@ async function loadTex(url) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   return t;
 }
-const [patchTex, ...exprTex] = await Promise.all([loadTex("assets/patches.png"), ...EXPRS.map(e => loadTex(e.file))]);
+const [patchTex, ...exprTex] = await Promise.all([loadTex(assetBase + "patches.png"),
+  ...EXPRS.map(e => loadTex(assetBase + e.file.replace('assets/', '')))]);
 $("#loading").remove();
 
 gl.uniform1i(U.uA, 0); gl.uniform1i(U.uB, 1); gl.uniform1i(U.uPatch, 2);
@@ -303,15 +306,16 @@ function render(t, dt) {
 
   // 눈 깜빡임: 현재 표정에서 뜬 눈만 감은 눈 패치로 덮음
   const ease = x => smooth(0.2, 0.8, x);
-  blinkL = cur.blink[0] * ease(1 - P.eyeL);
-  blinkR = cur.blink[1] * ease(1 - P.eyeR);
+  blinkL = cur.key === "laugh" && rigId === 'mod1' ? 1 : cur.blink[0] * ease(1 - P.eyeL);
+  blinkR = cur.key === "laugh" && rigId === 'mod1' ? 1 : cur.blink[1] * ease(1 - P.eyeR);
   // 입: 열림 정도에 따라 패치를 세로로 늘리며 페이드
   const mouthPatch = cur.mouth;
-  mouthAmt = mouthPatch ? smooth(0.04, 0.35, P.mouthOpen) : 0;
+  mouthAmt = cur.key === "laugh" && rigId === 'mod1' ? 1 : mouthPatch ? smooth(0.04, 0.35, P.mouthOpen) : 0;
   if (mouthPatch) setPatch(mouthPatch, U.uMouthA, U.uMouthP);
 
-  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, exprTex[cur.i]);
-  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, exprTex[prev.i]);
+  // 원본 웃음 그림은 입이 이미지에 크게 고정되어 있어 줄일 수 없다. 옅은 미소 위에 감은 눈과 작은 입 패치를 얹는다.
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, exprTex[cur.key === "laugh" && rigId === 'mod1' ? exprByKey.smile.i : cur.i]);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, exprTex[prev.key === "laugh" && rigId === 'mod1' ? exprByKey.smile.i : prev.i]);
   gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, patchTex);
   gl.uniform1f(U.uMix, ease(mixT));
   gl.uniform1f(U.uYaw, P.yaw);
@@ -325,7 +329,10 @@ function render(t, dt) {
   gl.uniform1f(U.uEyeLAmt, blinkL);
   gl.uniform1f(U.uEyeRAmt, blinkR);
   gl.uniform1f(U.uMouthAmt, mouthAmt);
-  gl.uniform1f(U.uMouthScale, 0.55 + 0.45 * clamp(P.mouthOpen * 1.3, 0, 1));
+  gl.uniform1f(U.uMouthScale, (rigId === 'mod2' ? 0.75 + 0.25 * clamp(P.mouthOpen * 1.3, 0, 1) :
+    cur.key === "laugh" ? 0.38 + 0.12 * P.mouthOpen :
+    cur.key === "smile" || cur.key === "wink" ? 0.275 + 0.225 * clamp(P.mouthOpen * 1.3, 0, 1) :
+    0.55 + 0.45 * clamp(P.mouthOpen * 1.3, 0, 1)));
   gl.uniform3f(U.uBg, ...(chroma ? [1, 0, 1] : [0x1d / 255, 0x22 / 255, 0x30 / 255]));
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 
