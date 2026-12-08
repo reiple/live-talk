@@ -13,6 +13,7 @@ import { DialogueBox, type DialogueSettings } from './dialogue/DialogueBox';
 import { ScriptRunner } from './script/ScriptRunner';
 import type { ScriptFile, Trigger } from './script/types';
 import { CharacterLayer, EXPRESSION_NAMES } from './stage/characters';
+import { HOST_PROFILES, hostAppearance, hostProfileId } from './stage/hostProfiles';
 import { Stage } from './stage/Stage';
 import { AiClient } from './ai/AiClient';
 import { VoicePlayer } from './audio/Voice';
@@ -75,6 +76,9 @@ async function boot() {
     if (!r.ok) throw new Error(`스크립트를 불러오지 못했습니다: ${SCRIPT_URL}`);
     return r.json();
   });
+  const hostId = Object.keys(file.characters)[0];
+  const host = file.characters[hostId];
+  setupHostPicker(file, hostId, SCRIPT_NAME);
 
   const gate = new Gate();
   const sound = new SoundManager();
@@ -86,8 +90,6 @@ async function boot() {
   const chars = new CharacterLayer($('#char-layer'), file.characters);
   const dialogue = new DialogueBox($('#dialogue'), $('#dlg-live'), sound, gate, () => settings);
   const chat = new ChatPanel($('#chat'));
-  const hostId = Object.keys(file.characters)[0];
-  const host = file.characters[hostId];
 
   const stats = { viewers: randInt(1180, 1460), startedAt: 0 };
 
@@ -257,12 +259,45 @@ async function boot() {
   stage.showScreen('방송 준비 중…');
   const overlay = $<HTMLButtonElement>('#start-overlay');
   overlay.addEventListener('click', () => {
-    overlay.remove();
+    $('#start-screen').remove();
     startBroadcast();
   });
 
   setupPlayer({ gate, sound, dialogue, stage, chars, runner, vote, voice, startBroadcast });
   setupAdmin({ runner, gate, dialogue, chars, stage, chat, vote, ai, voice, freetalk, hostId, file, donate, startBroadcast, bots, stats });
+}
+
+/** 방송 시작 전 진행자 외형을 선택하고 방송별로 저장한다. */
+function setupHostPicker(file: ScriptFile, hostId: string, scriptName: string) {
+  const host = file.characters[hostId];
+  const root = $('#host-options');
+  if (!host) {
+    $('#host-picker').hidden = true;
+    return;
+  }
+  const key = `lt.host.${scriptName}`;
+  const selected = hostProfileId(store.get(key, { id: 'original' }).id);
+  for (const profile of HOST_PROFILES) {
+    const label = h('label', 'host-option');
+    const radio = h('input') as HTMLInputElement;
+    radio.type = 'radio';
+    radio.name = 'host-profile';
+    radio.value = profile.id;
+    radio.checked = selected === profile.id;
+    if (profile.id === 'mod1') {
+      const img = h('img') as HTMLImageElement;
+      img.src = profile.preview;
+      img.alt = '';
+      label.append(radio, img);
+    } else label.append(radio, h('span', 'host-icon', profile.id === 'original' ? '🤖' : '◉'));
+    label.append(h('span', '', profile.label));
+    radio.addEventListener('change', () => {
+      file.characters[hostId] = hostAppearance(host, profile.id);
+      store.set(key, { id: profile.id });
+    });
+    root.append(label);
+  }
+  file.characters[hostId] = hostAppearance(host, selected);
 }
 
 /* ================================================================== */

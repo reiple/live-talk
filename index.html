@@ -135,10 +135,17 @@
             <ol id="backlog-list"></ol>
           </div>
 
-          <button class="start-overlay" id="start-overlay">
-            <span class="play-big"><svg><use href="#i-play" /></svg></span>
-            <span>클릭하여 시청 시작</span>
-          </button>
+          <div class="start-screen" id="start-screen">
+            <fieldset class="host-picker" id="host-picker">
+              <legend>진행자 외형 선택</legend>
+              <div class="host-options" id="host-options"></div>
+              <p>외형만 변경됩니다. 방송 대사와 목소리는 그대로 유지됩니다.</p>
+            </fieldset>
+            <button class="start-overlay" id="start-overlay">
+              <span class="play-big"><svg><use href="#i-play" /></svg></span>
+              <span>클릭하여 시청 시작</span>
+            </button>
+          </div>
           <div class="sr-only" aria-live="polite" id="dlg-live"></div>
         </section>
 
