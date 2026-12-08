@@ -73,6 +73,24 @@
   width: 100%;
   height: 100%;
 }
+.char.rig2 {
+  width: 900px;
+  bottom: 280px;
+}
+.char.rig2 iframe {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.char.rig2 > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
 .pc {
   width: 100%;
   height: 100%;

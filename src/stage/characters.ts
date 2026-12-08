@@ -1,6 +1,7 @@
 import type { CharacterDef, Position } from '../script/types';
 import { h, rand } from '../util';
 import { RigCharacter } from './RigCharacter';
+import { IllustrationRigCharacter } from './IllustrationRigCharacter';
 
 export interface CharView {
   el: HTMLElement;
@@ -330,8 +331,10 @@ export class CharacterLayer {
     if (!def) return;
     let v = this.views.get(id);
     if (!v) {
-      v = def.model
-        ? new RigCharacter(def, () => (def.sprites ? new SpriteCharacter(def) : new PlaceholderCharacter(def)))
+      v = def.rig2
+        ? new IllustrationRigCharacter(def.rig2, () => new PlaceholderCharacter(def))
+        : def.model
+          ? new RigCharacter(def, () => (def.sprites ? new SpriteCharacter(def) : new PlaceholderCharacter(def)))
         : def.sprites
           ? new SpriteCharacter(def)
           : new PlaceholderCharacter(def);
