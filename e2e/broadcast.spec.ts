@@ -552,15 +552,36 @@ test('이모티콘: 선택창에서 넣으면 코드가 입력되고, 채팅에 
   await expect(page.locator('.msg').last()).toContainText('없는 :코드: 는 글자로');
 });
 
-test('캐릭터 시선이 마우스를 따라간다', async ({ page }) => {
+test('마우스 따라 얼굴 움직이기는 기본 꺼짐이며 운영 패널에서 켜고 끌 수 있다', async ({ page }) => {
   await start(page, fixture([{ cmd: 'say', who: 'host', text: '어디 보고 있어?' }]));
   await expect(page.locator('.char')).toHaveCount(1);
   const iris = page.locator('.char .iris').first();
   const r = (await stage(page).boundingBox())!;
+  const initial = await iris.evaluate((e) => (e as SVGElement).style.transform);
+  await page.mouse.move(r.x + 5, r.y + r.height / 3);
+  await page.waitForTimeout(100);
+  expect(await iris.evaluate((e) => (e as SVGElement).style.transform)).toBe(initial);
+  await page.locator('#admin-btn').click();
+  const toggle = page.locator('#adm-mouse-follow');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#admin-close').click();
   await page.mouse.move(r.x + 5, r.y + r.height / 3);
   await expect.poll(() => iris.evaluate((e) => (e as SVGElement).style.transform)).toMatch(/translate\(-/);
   await page.mouse.move(r.x + r.width - 5, r.y + r.height / 3);
   await expect.poll(() => iris.evaluate((e) => (e as SVGElement).style.transform)).toMatch(/translate\(\d/);
+  await page.locator('#admin-btn').click();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(() => iris.evaluate((e) => (e as SVGElement).style.transform)).toBe(initial);
+  await page.locator('#admin-close').click();
+  await page.mouse.move(r.x + 5, r.y + r.height / 3);
+  await page.waitForTimeout(100);
+  expect(await iris.evaluate((e) => (e as SVGElement).style.transform)).toBe(initial);
+  await page.reload();
+  await page.locator('#admin-btn').click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('3D 리그 캐릭터: 그린 얼굴(face: drawn)로 불러오고 표정을 바꿔도 대체 캐릭터로 넘어가지 않는다', async ({ page }) => {
