@@ -69,8 +69,9 @@
 const $ = (s, r = document) => r.querySelector(s);
 // live-talk 임베드: 원본의 WebGL 리그/에셋을 유지하고 방송 pose 신호로 구동한다.
 const embed = new URLSearchParams(location.search).has('embed');
-const rigId = new URLSearchParams(location.search).get('rig') === 'mod2' ? 'mod2' : 'mod1';
-const assetBase = rigId === 'mod2' ? '../mod2/assets/' : 'assets/';
+const requestedRig = new URLSearchParams(location.search).get('rig');
+const rigId = requestedRig === 'mod2' || requestedRig === 'mod3' ? requestedRig : 'mod1';
+const assetBase = rigId === 'mod1' ? 'assets/' : `../${rigId}/assets/`;
 if (embed) document.body.classList.add('embed');
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const damp = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
@@ -330,6 +331,7 @@ function render(t, dt) {
   gl.uniform1f(U.uEyeRAmt, blinkR);
   gl.uniform1f(U.uMouthAmt, mouthAmt);
   gl.uniform1f(U.uMouthScale, (rigId === 'mod2' ? 0.75 + 0.25 * clamp(P.mouthOpen * 1.3, 0, 1) :
+    rigId === 'mod3' ? 0.55 + 0.35 * clamp(P.mouthOpen * 1.3, 0, 1) :
     cur.key === "laugh" ? 0.38 + 0.12 * P.mouthOpen :
     cur.key === "smile" || cur.key === "wink" ? 0.275 + 0.225 * clamp(P.mouthOpen * 1.3, 0, 1) :
     0.55 + 0.45 * clamp(P.mouthOpen * 1.3, 0, 1)));

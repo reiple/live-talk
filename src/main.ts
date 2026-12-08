@@ -285,7 +285,7 @@ function setupHostPicker(file: ScriptFile, hostId: string, scriptName: string) {
     radio.name = 'host-profile';
     radio.value = profile.id;
     radio.checked = selected === profile.id;
-    if (profile.id === 'mod1') {
+    if (profile.preview.endsWith('.webp')) {
       const img = h('img') as HTMLImageElement;
       img.src = profile.preview;
       img.alt = '';

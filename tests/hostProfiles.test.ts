@@ -30,7 +30,17 @@ describe('방송 진행자 외형', () => {
     expect(selected.model).toBeUndefined();
     expect(selected.sprites).toBeUndefined();
     expect(selected.rig2).toBe('/rigs/mod1/index.html?embed=1&rig=mod2');
-    expect(HOST_PROFILES.map((p) => p.id)).toEqual(['original', 'mod1', 'mod2', 'illustration']);
+    expect(HOST_PROFILES.map((p) => p.id)).toEqual(['original', 'mod1', 'mod2', 'mod3', 'illustration']);
+  });
+
+  it('mod3은 이름과 음성을 유지하면서 자체 일러스트 리그를 사용한다', () => {
+    const selected = hostAppearance(host, 'mod3');
+    expect(hostProfileId('mod3')).toBe('mod3');
+    expect(selected.name).toBe(host.name);
+    expect(selected.voice).toBe(host.voice);
+    expect(selected.model).toBeUndefined();
+    expect(selected.sprites).toBeUndefined();
+    expect(selected.rig2).toBe('/rigs/mod1/index.html?embed=1&rig=mod3');
   });
 
   it('내장 2D 캐릭터는 방송 진행자 설정을 유지하면서 모델을 제거한다', () => {

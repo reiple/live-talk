@@ -348,9 +348,10 @@ body.chat-off .chat {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
   gap: clamp(12px, 3vw, 28px);
   padding: 16px;
+  overflow-y: auto;
   background: #050814e8;
   color: #fff;
   z-index: 6;
@@ -388,7 +389,7 @@ body.chat-off .chat {
 .host-option input { position: absolute; opacity: 0; }
 .host-option img, .host-option .host-icon {
   width: 100%;
-  height: clamp(55px, 13vh, 130px);
+  height: clamp(48px, 8vh, 82px);
   border-radius: 8px;
   object-fit: cover;
   object-position: center 35%;
