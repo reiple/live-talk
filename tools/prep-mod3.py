@@ -1,7 +1,7 @@
 """Build mod3's transparent WebGL rig assets from character/mod3/*.png.
 
 Requires pillow, numpy, scipy. Run: python tools/prep-mod3.py
-Only generated public/rigs/mod3/assets are committed; originals stay local.
+Originals are stored with Git LFS; only generated public/rigs/mod3/assets are served.
 Adapted from reiple/robot-rig-2 tools/prep.py at 5d7569f.
 """
 import json

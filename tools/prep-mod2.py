@@ -2,7 +2,7 @@
 
 Run with a temporary Python environment containing pillow, numpy and scipy:
     python tools/prep-mod2.py
-Original PNGs remain untracked; only generated assets under public/rigs/mod2 are served.
+Original PNGs are stored with Git LFS; only generated assets under public/rigs/mod2 are served.
 Based on the color-key/patch procedure in reiple/robot-rig-2 tools/prep.py (5d7569f).
 """
 import json
