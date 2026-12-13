@@ -3,3 +3,8 @@
 {$DOMAIN} {
 	reverse_proxy web:80
 }
+
+# ESP32 Toy 포털 (별도 compose 프로젝트 ~/esp32-toy, live-talk_default 네트워크에 esp32-toy-web 으로 붙는다)
+esp32.reiden.net {
+	reverse_proxy esp32-toy-web:8080
+}
