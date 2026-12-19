@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VTuber Character Rig</title>
+<style>
+  :root { --bg:#1d2230; --panel:#262c3d; --text:#e8ebf2; --muted:#9aa3b8; --accent:#4fd1a5; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:"Malgun Gothic",system-ui,sans-serif;
+         display:flex; height:100vh; overflow:hidden; }
+  html:has(body.embed), body.embed { background:transparent; }
+  body.embed #stage { height:100%; }
+  body.embed #panel, body.embed #loading { display:none; }
+  body.chroma #panel { display:none; }
+  #stage { flex:1; position:relative; min-width:0; }
+  #stage canvas { display:block; width:100%; height:100%; }
+  #loading { position:absolute; inset:0; display:grid; place-items:center; color:var(--muted); }
+  #panel { width:290px; background:var(--panel); padding:16px; display:flex; flex-direction:column; gap:10px; overflow-y:auto; font-size:13px; }
+  h1 { font-size:16px; margin:0 0 4px; }
+  h2 { font-size:12px; margin:6px 0 0; color:var(--muted); font-weight:normal; }
+  button { background:#323a50; color:var(--text); border:1px solid #445; border-radius:6px; padding:8px; cursor:pointer; font:inherit; }
+  button:hover { border-color:var(--accent); }
+  button.on { border-color:var(--accent); color:var(--accent); }
+  .btns { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .expr { display:grid; grid-template-columns:repeat(3, 1fr); gap:5px; }
+  .expr button { padding:6px 2px; font-size:12px; }
+  .expr button kbd { color:var(--muted); font-size:10px; margin-right:3px; }
+  #status { color:var(--muted); min-height:2.6em; }
+  video { width:100%; border-radius:6px; transform:scaleX(-1); background:#000; display:none; }
+  .row { display:grid; grid-template-columns:70px 1fr 40px; align-items:center; gap:6px; color:var(--muted); }
+  .bar { height:6px; background:#1a1f2b; border-radius:3px; position:relative; overflow:hidden; }
+  .bar i { position:absolute; top:0; bottom:0; background:var(--accent); }
+  .hint { color:var(--muted); line-height:1.5; }
+  @media (max-width: 700px) {
+    body { flex-direction:column; }
+    #stage { flex:none; height:62vh; }
+    #panel { width:100%; flex:1; }
+  }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="cv"></canvas><div id="loading">캐릭터 불러오는 중…</div></div>
+
+<div id="panel">
+  <h1>VTuber 캐릭터 리그</h1>
+  <button id="btnCam">웹캠 추적 시작</button>
+  <button id="btnMic">마이크 립싱크</button>
+  <div class="btns">
+    <button id="btnCalib">정면 보정</button>
+    <button id="btnAuto" class="on">표정 자동</button>
+  </div>
+  <button id="btnFollow" class="on">마우스 따라 고개 움직임</button>
+  <button id="btnChroma">크로마키 배경 (Esc로 해제)</button>
+  <div id="status">마우스 모드: 마우스로 고개, 스페이스바로 말하기, 숫자키 1–9로 표정</div>
+  <video id="video" playsinline muted></video>
+  <h2>표정</h2>
+  <div class="expr" id="exprBtns"></div>
+  <h2>파라미터</h2>
+  <div id="meters"></div>
+  <div class="hint">
+    표정 일러스트 9장을 배경 제거 후 한 장의 리그로 묶었습니다. 셰이더로 이미지를 변형해 고개 회전·기울기,
+    시선, 호흡, 트윈테일 흔들림(스프링 물리)을 만들고, 윙크 그림에서 떼어낸 감은 눈과 놀람/웃음 그림의 입을
+    패치로 덮어 눈 깜빡임과 립싱크를 합니다. 웹캠 모드에서는 얼굴 표정을 읽어 표정을 자동으로 바꿉니다.
+  </div>
+</div>
+
+<script type="module">
+const $ = (s, r = document) => r.querySelector(s);
+// live-talk 임베드: 원본의 WebGL 리그/에셋을 유지하고 방송 pose 신호로 구동한다.
+const embed = new URLSearchParams(location.search).has('embed');
+const requestedRig = new URLSearchParams(location.search).get('rig');
+const rigId = requestedRig === 'mod2' || requestedRig === 'mod3' ? requestedRig : 'mod1';
+const assetBase = rigId === 'mod1' ? 'assets/' : `../${rigId}/assets/`;
+if (embed) document.body.classList.add('embed');
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const damp = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+
+const rig = await (await fetch(assetBase + "rig.json")).json();
+const [IW, IH] = rig.size;
+
+// ---------------------------------------------------------------- 표정 설정
+// mouth: 말할 때 덮어쓸 입 패치 (null = 이미 입이 열려 있음), blink: 깜빡일 눈 [왼, 오른]
+const EXPR_CFG = {
+  neutral:  { mouth: "mouthO",   blink: [1, 1] },
+  smile:    { mouth: "mouthBig", blink: [1, 1] },
+  laugh:    { mouth: "mouthBig", blink: [1, 1] },
+  wink:     { mouth: "mouthBig", blink: [0, 1] },
+  surprise: { mouth: null,       blink: [1, 1] },
+  shy:      { mouth: "mouthO",   blink: [1, 1] },
+  pout:     { mouth: "mouthO",   blink: [1, 1] },
+  angry:    { mouth: "mouthO",   blink: [1, 1] },
+  teary:    { mouth: "mouthO",   blink: [1, 1] },
+};
+const EXPRS = rig.expressions.map((e, i) => ({ ...e, i, ...EXPR_CFG[e.key] }));
+const exprByKey = Object.fromEntries(EXPRS.map(e => [e.key, e]));
+
+// ---------------------------------------------------------------- 리그 파라미터 (eyeL/eyeR = 화면 기준, 거울 모드)
+const P = { yaw: 0, pitch: 0, roll: 0, eyeL: 1, eyeR: 1, gazeX: 0, gazeY: 0, mouthOpen: 0, smile: 0 };
+const T = { ...P };
+const RATE = { yaw: 12, pitch: 12, roll: 12, eyeL: 30, eyeR: 30, gazeX: 18, gazeY: 18, mouthOpen: 22, smile: 8 };
+
+const meterKeys = Object.keys(P);
+for (const k of meterKeys) {
+  $("#meters").insertAdjacentHTML("beforeend", `<div class="row"><span>${k}</span><div class="bar"><i id="m_${k}"></i></div><span id="v_${k}">0</span></div>`);
+}
+
+// ---------------------------------------------------------------- WebGL
+const cv = $("#cv");
+const gl = cv.getContext("webgl2", { premultipliedAlpha: true, alpha: embed, antialias: false, preserveDrawingBuffer: embed });
+if (!gl) {
+  if (embed) parent.postMessage({ type: 'rig2-failed' }, location.origin);
+  throw new Error('WebGL2 is unavailable');
+}
+
+const VS = `#version 300 es
+in vec2 a; void main() { gl_Position = vec4(a, 0., 1.); }`;
+
+const FS = `#version 300 es
+precision highp float;
+uniform sampler2D uA, uB, uPatch;
+uniform float uMix;
+uniform vec2 uImg, uAtlas, uOffset;
+uniform float uScale, uH;
+uniform vec3 uBg;
+uniform float uEmbed;
+// 머리
+uniform float uYaw, uPitch, uRoll, uBreath, uBob;
+uniform vec2 uFace, uNeck;
+// 시선
+uniform vec2 uEyeL, uEyeR, uGaze;
+uniform float uGazeAmt;
+// 트윈테일
+uniform vec2 uTail;   // (왼쪽, 오른쪽) 흔들림 px
+// 패치: atlas(x,y,w,h), pos(x,y), 양
+uniform vec4 uEyeLA, uEyeRA, uMouthA;
+uniform vec2 uEyeLP, uEyeRP, uMouthP;
+uniform float uEyeLAmt, uEyeRAmt, uMouthAmt, uMouthScale;
+out vec4 o;
+
+vec4 tex(sampler2D s, vec2 p) {
+  if (p.x < 0. || p.y < 0. || p.x > uImg.x || p.y > uImg.y) return vec4(0);
+  vec4 c = texture(s, p / uImg);
+  return vec4(c.rgb * c.a, c.a);   // 프리멀티플라이
+}
+vec4 overlay(vec4 base, vec2 q, vec4 at, vec2 pos, float amt, float sy, float anchor) {
+  if (amt <= 0.001) return base;
+  vec2 l = q - pos;
+  l.y = anchor + (l.y - anchor) / sy;
+  if (l.x < 0. || l.y < 0. || l.x > at.z || l.y > at.w) return base;
+  vec4 c = texture(uPatch, (at.xy + l) / uAtlas);
+  float a = c.a * amt;
+  return vec4(c.rgb * a + base.rgb * (1. - a), a + base.a * (1. - a));
+}
+float bump(vec2 p, vec2 c, vec2 r) { vec2 d = (p - c) / r; float t = max(0., 1. - dot(d, d)); return t * t; }
+
+void main() {
+  vec2 p = vec2(gl_FragCoord.x, uH - gl_FragCoord.y);
+  p = (p - uOffset) / uScale;                  // 화면 → 이미지 픽셀
+
+  // ---- 몸: 호흡 (어깨가 살짝 올라감)
+  float body = smoothstep(640., 900., p.y);
+  vec2 q = p;
+  q.y += uBreath * 3.0 * body * (1. - smoothstep(700., ${IH.toFixed(1)}, p.y));
+  q.x -= uYaw * 5.0 * body;
+
+  // ---- 머리: 목을 축으로 기울기 + 얼굴 중심이 더 많이 움직이는 의사 3D 회전
+  float head = 1.0 - smoothstep(600., 880., p.y);
+  float ang = -uRoll * head;
+  vec2 d = q - uNeck;
+  q = uNeck + mat2(cos(ang), sin(ang), -sin(ang), cos(ang)) * d;
+  float face = bump(q, uFace, vec2(250., 300.));
+  float sides = smoothstep(220., 420., abs(q.x - uFace.x)) * smoothstep(250., 600., q.y);  // 뒤쪽 머리카락
+  q.x -= uYaw * (16. * head + 30. * face - 10. * sides * head);
+  q.y -= uPitch * (8. * head + 16. * face) + uBob * head;
+
+  // ---- 트윈테일: 묶은 곳 아래로 갈수록 크게 흔들림
+  float lowT = pow(smoothstep(330., 1142., q.y), 1.4);
+  float left = 1.0 - smoothstep(380., 520., q.x);
+  float right = smoothstep(875., 1015., q.x);
+  q.x -= (uTail.x * left + uTail.y * right) * lowT;
+
+  // ---- 시선: 눈동자 주변만 국소 이동
+  q -= uGaze * uGazeAmt * (bump(q, uEyeL, vec2(46., 30.)) + bump(q, uEyeR, vec2(46., 30.)));
+
+  vec4 c = mix(tex(uB, q), tex(uA, q), uMix);
+  c = overlay(c, q, uEyeLA, uEyeLP, uEyeLAmt, 1., 0.);
+  c = overlay(c, q, uEyeRA, uEyeRP, uEyeRAmt, 1., 0.);
+  c = overlay(c, q, uMouthA, uMouthP, uMouthAmt, uMouthScale, uMouthA.w * 0.3);
+  o = mix(vec4(c.rgb + uBg * (1. - c.a), 1.), c, uEmbed);
+}`;
+
+function shader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+const prog = gl.createProgram();
+gl.attachShader(prog, shader(gl.VERTEX_SHADER, VS));
+gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FS));
+gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+gl.useProgram(prog);
+const U = new Proxy({}, { get: (c, n) => c[n] ??= gl.getUniformLocation(prog, n) });
+
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+const aLoc = gl.getAttribLocation(prog, "a");
+gl.enableVertexAttribArray(aLoc);
+gl.vertexAttribPointer(aLoc, 2, gl.FLOAT, false, 0, 0);
+
+async function loadTex(url) {
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return t;
+}
+const [patchTex, ...exprTex] = await Promise.all([loadTex(assetBase + "patches.png"),
+  ...EXPRS.map(e => loadTex(assetBase + e.file.replace('assets/', '')))]);
+$("#loading").remove();
+
+gl.uniform1i(U.uA, 0); gl.uniform1i(U.uB, 1); gl.uniform1i(U.uPatch, 2);
+gl.uniform1f(U.uEmbed, embed ? 1 : 0);
+gl.uniform2f(U.uImg, IW, IH);
+gl.uniform2f(U.uAtlas, ...rig.atlasSize);
+gl.uniform2f(U.uFace, ...rig.faceCenter);
+gl.uniform2f(U.uNeck, ...rig.neck);
+gl.uniform2f(U.uEyeL, ...rig.eyes[0]);
+gl.uniform2f(U.uEyeR, ...rig.eyes[1]);
+const setPatch = (name, at, pos) => { const m = rig.patches[name]; gl.uniform4f(at, ...m.atlas); gl.uniform2f(pos, ...m.pos); };
+setPatch("eyeClosedL", U.uEyeLA, U.uEyeLP);
+setPatch("eyeClosedR", U.uEyeRA, U.uEyeRP);
+
+function resize() {
+  const dpr = Math.min(devicePixelRatio, 2);
+  cv.width = Math.round(cv.clientWidth * dpr);
+  cv.height = Math.round(cv.clientHeight * dpr);
+  gl.viewport(0, 0, cv.width, cv.height);
+  // 이미지 아래쪽(후드 잘린 부분)을 화면 바닥에 붙이고, 위쪽에 머리 움직일 여유
+  const s = Math.min(cv.width / IW, cv.height / (IH * 1.04));
+  gl.uniform1f(U.uScale, s);
+  gl.uniform2f(U.uOffset, (cv.width - IW * s) / 2, cv.height - IH * s);
+  gl.uniform1f(U.uH, cv.height);
+}
+addEventListener("resize", resize);
+new ResizeObserver(resize).observe(cv);
+resize();
+
+// ---------------------------------------------------------------- 표정 전환
+let cur = exprByKey.neutral, prev = cur, mixT = 1;
+cv.dataset.expr = cur.key;
+let autoExpr = true;
+const exprBtns = $("#exprBtns");
+EXPRS.forEach((e, i) => {
+  const b = document.createElement("button");
+  b.innerHTML = `<kbd>${i + 1}</kbd>${e.label}`;
+  b.onclick = () => { setAuto(false); setExpr(e.key); };
+  e.btn = b;
+  exprBtns.appendChild(b);
+});
+function setExpr(key) {
+  const e = exprByKey[key];
+  if (!e || e === cur) return;
+  prev = cur; cur = e; mixT = 0;
+  cv.dataset.expr = key;
+  for (const x of EXPRS) x.btn.classList.toggle("on", x === cur);
+}
+function setAuto(on) { autoExpr = on; $("#btnAuto").classList.toggle("on", on); }
+$("#btnAuto").onclick = () => setAuto(!autoExpr);
+cur.btn.classList.add("on");
+
+// ---------------------------------------------------------------- 렌더 루프
+const tail = { l: { a: 0, v: 0 }, r: { a: 0, v: 0 } };
+let lastYaw = 0, lastRoll = 0;
+let chroma = false;
+let blinkL = 0, blinkR = 0, mouthAmt = 0;
+
+function stepSpring(s, target, dt, k = 60, c = 4.5) {
+  s.v += (-(s.a - target) * k - s.v * c) * dt;
+  s.a += s.v * dt;
+}
+
+function render(t, dt) {
+  const sec = t / 1000;
+  const breath = Math.sin(sec * 1.6);
+
+  // 트윈테일 스프링: 고개 움직임 속도에 반대로 흔들림 + 가벼운 바람
+  const yawVel = (P.yaw - lastYaw) / Math.max(dt, 1e-3), rollVel = (P.roll - lastRoll) / Math.max(dt, 1e-3);
+  lastYaw = P.yaw; lastRoll = P.roll;
+  const drive = -yawVel * 2.2 - rollVel * 0.12;
+  tail.l.v += drive * dt * 60; tail.r.v += drive * dt * 60;
+  stepSpring(tail.l, P.yaw * -6 + Math.sin(sec * 1.3) * 2.5 + P.roll * 0.6, dt);
+  stepSpring(tail.r, P.yaw * -6 + Math.sin(sec * 1.3 + 1.1) * 2.5 + P.roll * 0.6, dt);
+
+  mixT = Math.min(1, mixT + dt / 0.18);
+
+  // 눈 깜빡임: 현재 표정에서 뜬 눈만 감은 눈 패치로 덮음
+  const ease = x => smooth(0.2, 0.8, x);
+  blinkL = cur.key === "laugh" && rigId === 'mod1' ? 1 : cur.blink[0] * ease(1 - P.eyeL);
+  blinkR = cur.key === "laugh" && rigId === 'mod1' ? 1 : cur.blink[1] * ease(1 - P.eyeR);
+  // 입: 열림 정도에 따라 패치를 세로로 늘리며 페이드
+  const mouthPatch = cur.mouth;
+  mouthAmt = cur.key === "laugh" && rigId === 'mod1' ? 1 : mouthPatch ? smooth(0.04, 0.35, P.mouthOpen) : 0;
+  if (mouthPatch) setPatch(mouthPatch, U.uMouthA, U.uMouthP);
+
+  // 원본 웃음 그림은 입이 이미지에 크게 고정되어 있어 줄일 수 없다. 옅은 미소 위에 감은 눈과 작은 입 패치를 얹는다.
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, exprTex[cur.key === "laugh" && rigId === 'mod1' ? exprByKey.smile.i : cur.i]);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, exprTex[prev.key === "laugh" && rigId === 'mod1' ? exprByKey.smile.i : prev.i]);
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, patchTex);
+  gl.uniform1f(U.uMix, ease(mixT));
+  gl.uniform1f(U.uYaw, P.yaw);
+  gl.uniform1f(U.uPitch, P.pitch);
+  gl.uniform1f(U.uRoll, P.roll * Math.PI / 180);
+  gl.uniform1f(U.uBreath, breath);
+  gl.uniform1f(U.uBob, breath * 2.2);
+  gl.uniform2f(U.uGaze, P.gazeX * 7, P.gazeY * 5);
+  gl.uniform1f(U.uGazeAmt, Math.min(1 - blinkL, 1 - blinkR) * (cur.key === "laugh" ? 0 : 1));
+  gl.uniform2f(U.uTail, tail.l.a, tail.r.a);
+  gl.uniform1f(U.uEyeLAmt, blinkL);
+  gl.uniform1f(U.uEyeRAmt, blinkR);
+  gl.uniform1f(U.uMouthAmt, mouthAmt);
+  gl.uniform1f(U.uMouthScale, (rigId === 'mod2' ? 0.75 + 0.25 * clamp(P.mouthOpen * 1.3, 0, 1) :
+    rigId === 'mod3' ? 0.55 + 0.35 * clamp(P.mouthOpen * 1.3, 0, 1) :
+    cur.key === "laugh" ? 0.38 + 0.12 * P.mouthOpen :
+    cur.key === "smile" || cur.key === "wink" ? 0.275 + 0.225 * clamp(P.mouthOpen * 1.3, 0, 1) :
+    0.55 + 0.45 * clamp(P.mouthOpen * 1.3, 0, 1)));
+  gl.uniform3f(U.uBg, ...(chroma ? [1, 0, 1] : [0x1d / 255, 0x22 / 255, 0x30 / 255]));
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  for (const k of meterKeys) {
+    const v = P[k], bar = $("#m_" + k);
+    const signed = !["eyeL", "eyeR", "mouthOpen", "smile"].includes(k);
+    const norm = k === "roll" ? v / 25 : v;
+    if (signed) { bar.style.left = (50 + Math.min(0, norm) * 50) + "%"; bar.style.width = Math.abs(clamp(norm, -1, 1)) * 50 + "%"; }
+    else { bar.style.left = "0"; bar.style.width = clamp(norm, 0, 1) * 100 + "%"; }
+    $("#v_" + k).textContent = v.toFixed(2);
+  }
+}
+
+let last = performance.now();
+function loop(t) {
+  const dt = Math.min(0.05, (t - last) / 1000); last = t;
+  if (mode === "mouse") mouseUpdate(t);
+  else if (mode === "cam") camUpdate(t);
+  else T.eyeL = T.eyeR = idleBlink(t);
+  if (mic) micUpdate(t);
+  for (const k in P) P[k] = damp(P[k], T[k], RATE[k], dt);
+  render(t, dt);
+  requestAnimationFrame(loop);
+}
+
+// ---------------------------------------------------------------- 마우스 모드
+let mode = embed ? "embed" : "mouse";
+const mouse = { x: 0.5, y: 0.45, space: false };
+let nextBlink = 0, blinkUntil = 0;
+addEventListener("pointermove", e => { mouse.x = e.clientX / innerWidth; mouse.y = e.clientY / innerHeight; });
+addEventListener("keydown", e => {
+  if (e.code === "Space") { mouse.space = true; e.preventDefault(); }
+  if (e.code === "Escape") setChroma(false);
+  const n = parseInt(e.key, 10);
+  if (n >= 1 && n <= EXPRS.length) { setAuto(false); setExpr(EXPRS[n - 1].key); }
+  if (e.key === "0") setAuto(true);
+});
+addEventListener("keyup", e => { if (e.code === "Space") mouse.space = false; });
+
+function idleBlink(t) {
+  if (t > nextBlink) { blinkUntil = t + 140; nextBlink = t + 2500 + Math.random() * 3500; }
+  return t < blinkUntil ? 0 : 1;
+}
+// 마우스 따라가기 on/off (선택은 브라우저에 기억)
+let follow = true;
+try { follow = localStorage.getItem("followMouse") !== "0"; } catch {}
+function setFollow(on) {
+  follow = on;
+  $("#btnFollow").classList.toggle("on", on);
+  $("#btnFollow").textContent = on ? "마우스 따라 고개 움직임: 켜짐" : "마우스 따라 고개 움직임: 꺼짐";
+  try { localStorage.setItem("followMouse", on ? "1" : "0"); } catch {}
+}
+$("#btnFollow").onclick = () => setFollow(!follow);
+setFollow(follow);
+
+function mouseUpdate(t) {
+  if (follow) {
+    T.yaw = clamp((mouse.x - 0.5) * 2, -1, 1);
+    T.pitch = clamp((mouse.y - 0.45) * 2, -1, 1);
+    T.roll = -(mouse.x - 0.5) * 10;
+    T.gazeX = clamp((mouse.x - 0.5) * 2.4, -1, 1);
+    T.gazeY = clamp((mouse.y - 0.45) * 2, -1, 1);
+  } else {
+    T.yaw = T.pitch = T.roll = T.gazeX = T.gazeY = 0;
+  }
+  T.eyeL = T.eyeR = idleBlink(t);
+  if (!mic) T.mouthOpen = mouse.space ? 0.35 + 0.65 * Math.abs(Math.sin(t / 85)) * (0.6 + 0.4 * Math.sin(t / 230)) : 0;
+}
+
+// ---------------------------------------------------------------- 크로마키
+function setChroma(on) { chroma = on; document.body.classList.toggle("chroma", on); }
+$("#btnChroma").onclick = () => setChroma(true);
+
+// ---------------------------------------------------------------- 마이크 립싱크
+let mic = null;
+$("#btnMic").onclick = async () => {
+  if (mic) { mic.stream.getTracks().forEach(t => t.stop()); mic.ctx.close(); mic = null; $("#btnMic").classList.remove("on"); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    const ctx = new AudioContext();
+    const an = ctx.createAnalyser(); an.fftSize = 1024;
+    ctx.createMediaStreamSource(stream).connect(an);
+    mic = { stream, ctx, an, buf: new Float32Array(an.fftSize), floor: 0.01 };
+    $("#btnMic").classList.add("on");
+  } catch (err) { $("#status").textContent = "마이크 시작 실패: " + err.message; }
+};
+function micUpdate() {
+  mic.an.getFloatTimeDomainData(mic.buf);
+  let s = 0; for (const v of mic.buf) s += v * v;
+  const rms = Math.sqrt(s / mic.buf.length);
+  mic.floor = Math.min(rms, mic.floor * 1.002 + 1e-5);   // 배경 소음 추적
+  const open = clamp((rms - mic.floor * 1.8) * 18, 0, 1);
+  T.mouthOpen = Math.max(mode === "cam" ? T.mouthOpen : 0, open);
+}
+
+// ---------------------------------------------------------------- 웹캠 모드 (MediaPipe Face Landmarker)
+const status = $("#status");
+const video = $("#video");
+let landmarker = null, lastVideoTime = -1;
+let calib = { yaw: 0, pitch: 0, roll: 0, n: 0, auto: true };
+const exprVote = { key: "neutral", since: 0 };
+
+$("#btnCalib").onclick = () => { calib = { yaw: 0, pitch: 0, roll: 0, n: 0, auto: true }; status.textContent = "정면을 바라보세요… 보정 중"; };
+
+$("#btnCam").onclick = async () => {
+  try {
+    status.textContent = "얼굴 추적 모델 불러오는 중…";
+    const { FaceLandmarker, FilesetResolver } =
+      await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs");
+    const fileset = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+    landmarker = await FaceLandmarker.createFromOptions(fileset, {
+      baseOptions: {
+        modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+        delegate: "GPU",
+      },
+      runningMode: "VIDEO", numFaces: 1, outputFaceBlendshapes: true,
+    });
+    status.textContent = "웹캠 권한 요청 중…";
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
+    await video.play();
+    video.style.display = "block";
+    mode = "cam";
+    $("#btnCam").classList.add("on");
+    status.textContent = "정면을 바라보세요… 보정 중";
+  } catch (err) {
+    console.error(err);
+    status.textContent = "웹캠 시작 실패: " + err.message + " (마우스 모드 유지)";
+  }
+};
+
+// 블렌드셰이프 → 표정 판정 (짧은 흔들림은 무시하도록 일정 시간 유지돼야 전환)
+function classify(bs, eyeL, eyeR) {
+  const smile = (bs.mouthSmileLeft + bs.mouthSmileRight) / 2;
+  const frown = (bs.mouthFrownLeft + bs.mouthFrownRight) / 2;
+  const browDown = (bs.browDownLeft + bs.browDownRight) / 2;
+  const browUp = bs.browInnerUp;
+  const wide = (bs.eyeWideLeft + bs.eyeWideRight) / 2;
+  if (Math.abs(eyeL - eyeR) > 0.6 && Math.min(eyeL, eyeR) < 0.3) return "wink";
+  if (smile > 0.55 && bs.jawOpen > 0.25) return "laugh";
+  if (browUp > 0.45 && (wide > 0.25 || bs.jawOpen > 0.35) && smile < 0.3) return "surprise";
+  if (browDown > 0.45) return "angry";
+  if (bs.mouthPucker > 0.6 || bs.cheekPuff > 0.4) return "pout";
+  if (browUp > 0.4 && frown > 0.15) return "teary";
+  if (smile > 0.3) return "smile";
+  return "neutral";
+}
+
+function camUpdate(t) {
+  if (!landmarker || video.readyState < 2 || video.currentTime === lastVideoTime) return;
+  lastVideoTime = video.currentTime;
+  const res = landmarker.detectForVideo(video, performance.now());
+  if (!res.faceLandmarks?.length) return;
+
+  const lm = res.faceLandmarks[0];
+  const nose = lm[1], eyeOutR = lm[33], eyeOutL = lm[263], cheekR = lm[234], cheekL = lm[454], top = lm[10], chin = lm[152];
+  const rawYaw = (nose.x - (cheekR.x + cheekL.x) / 2) / (cheekL.x - cheekR.x);
+  const rawPitch = (nose.y - (top.y + chin.y) / 2) / (chin.y - top.y);
+  const rawRoll = Math.atan2(eyeOutL.y - eyeOutR.y, eyeOutL.x - eyeOutR.x) * 180 / Math.PI;
+
+  if (calib.auto) {
+    calib.yaw += rawYaw; calib.pitch += rawPitch; calib.roll += rawRoll; calib.n++;
+    if (calib.n >= 30) {
+      calib = { yaw: calib.yaw / 30, pitch: calib.pitch / 30, roll: calib.roll / 30, n: 30, auto: false };
+      status.textContent = "추적 중 (보정 완료)";
+    }
+    return;
+  }
+
+  T.yaw = clamp(-(rawYaw - calib.yaw) * 3.2, -1, 1);
+  T.pitch = clamp((rawPitch - calib.pitch) * 6, -1, 1);
+  T.roll = clamp(-(rawRoll - calib.roll), -25, 25);
+
+  const bs = {};
+  for (const c of res.faceBlendshapes[0].categories) bs[c.categoryName] = c.score;
+  const open = v => clamp(1 - (v - 0.15) / 0.45, 0, 1);
+  // 거울 모드: 사용자의 왼눈 = 화면 오른쪽
+  T.eyeL = open(bs.eyeBlinkRight);
+  T.eyeR = open(bs.eyeBlinkLeft);
+  const winkish = Math.abs(T.eyeL - T.eyeR) > 0.6;
+  if (!winkish) T.eyeL = T.eyeR = (T.eyeL + T.eyeR) / 2;
+  T.gazeX = clamp(((bs.eyeLookOutLeft - bs.eyeLookInLeft) + (bs.eyeLookInRight - bs.eyeLookOutRight)) / 2 * -1.6, -1, 1);
+  T.gazeY = clamp(((bs.eyeLookDownLeft + bs.eyeLookDownRight) - (bs.eyeLookUpLeft + bs.eyeLookUpRight)) / 2 * 1.6, -1, 1);
+  T.mouthOpen = clamp((bs.jawOpen - 0.05) * 1.8, 0, 1);
+  T.smile = clamp((bs.mouthSmileLeft + bs.mouthSmileRight) / 2 * 1.4, 0, 1);
+
+  if (autoExpr) {
+    const k = classify(bs, T.eyeL, T.eyeR);
+    if (k !== exprVote.key) { exprVote.key = k; exprVote.since = t; }
+    else if (t - exprVote.since > (k === "wink" ? 120 : 250)) setExpr(k);
+  }
+  // 윙크 그림은 화면 왼쪽 눈이 감겨 있으므로, 윙크 표정 중엔 오른쪽 눈만 따로 깜빡임
+  if (cur.key === "wink") T.eyeR = Math.max(T.eyeL, T.eyeR);
+}
+
+// 기존 방송 표정을 원본 리그의 9개 표정에 대응시킨다.
+const broadcastExpr = { normal:'neutral', smile:'smile', angry:'angry', surprised:'surprise',
+  thinking:'pout', point:'wink', sad:'teary' };
+if (embed) addEventListener('message', e => {
+  if (e.origin !== location.origin || e.source !== parent || e.data?.type !== 'rig2-pose') return;
+  const d = e.data;
+  if (typeof d.expr === 'string') setExpr(broadcastExpr[d.expr] || 'neutral');
+  if (typeof d.x === 'number' && Number.isFinite(d.x)) {
+    const x = clamp(d.x, -1, 1);
+    T.yaw = x; T.roll = -x * 10; T.gazeX = x;
+  }
+  if (typeof d.y === 'number' && Number.isFinite(d.y)) {
+    const y = clamp(d.y, -1, 1);
+    T.pitch = y; T.gazeY = y;
+  }
+  if (typeof d.mouth === 'number' && Number.isFinite(d.mouth)) {
+    T.mouthOpen = clamp(d.mouth, 0, 1);
+    cv.dataset.mouth = String(T.mouthOpen);
+  }
+});
+requestAnimationFrame(loop);
+if (embed) {
+  cv.dataset.ready = 'true';
+  parent.postMessage({ type: 'rig2-ready' }, location.origin);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,139 @@
+{
+ "size": [
+  1377,
+  1142
+ ],
+ "faceCenter": [
+  697.5,
+  560
+ ],
+ "neck": [
+  697,
+  820
+ ],
+ "eyes": [
+  [
+   585,
+   478
+  ],
+  [
+   810,
+   478
+  ]
+ ],
+ "mouth": [
+  697,
+  655
+ ],
+ "tails": [
+  [
+   390,
+   300
+  ],
+  [
+   990,
+   300
+  ]
+ ],
+ "expressions": [
+  {
+   "key": "neutral",
+   "label": "무표정",
+   "file": "assets/expr-neutral.webp"
+  },
+  {
+   "key": "smile",
+   "label": "옅은 미소",
+   "file": "assets/expr-smile.webp"
+  },
+  {
+   "key": "laugh",
+   "label": "활짝 웃음",
+   "file": "assets/expr-laugh.webp"
+  },
+  {
+   "key": "wink",
+   "label": "윙크",
+   "file": "assets/expr-wink.webp"
+  },
+  {
+   "key": "surprise",
+   "label": "깜짝 놀람",
+   "file": "assets/expr-surprise.webp"
+  },
+  {
+   "key": "shy",
+   "label": "수줍음",
+   "file": "assets/expr-shy.webp"
+  },
+  {
+   "key": "pout",
+   "label": "삐침",
+   "file": "assets/expr-pout.webp"
+  },
+  {
+   "key": "angry",
+   "label": "화남",
+   "file": "assets/expr-angry.webp"
+  },
+  {
+   "key": "teary",
+   "label": "울먹임",
+   "file": "assets/expr-teary.webp"
+  }
+ ],
+ "patches": {
+  "eyeClosedL": {
+   "atlas": [
+    0,
+    0,
+    165,
+    100
+   ],
+   "pos": [
+    505,
+    430
+   ]
+  },
+  "eyeClosedR": {
+   "atlas": [
+    0,
+    102,
+    165,
+    100
+   ],
+   "pos": [
+    725,
+    430
+   ]
+  },
+  "mouthO": {
+   "atlas": [
+    0,
+    204,
+    175,
+    116
+   ],
+   "pos": [
+    610,
+    606
+   ]
+  },
+  "mouthBig": {
+   "atlas": [
+    0,
+    322,
+    205,
+    160
+   ],
+   "pos": [
+    595,
+    590
+   ]
+  }
+ },
+ "atlasSize": [
+  205,
+  484
+ ]
+}
