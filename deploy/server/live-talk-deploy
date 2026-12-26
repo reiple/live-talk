@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 import pwd
 import re
-import shutil
 import signal
 import subprocess
 import sys
@@ -28,14 +27,12 @@ LAYER = re.compile(rf"(blobs/sha256/{HEX}|{HEX}/layer\.tar)")
 
 
 class PlainTarInfo(tarfile.TarInfo):
-    @classmethod
-    def frombuf(cls, buf, encoding, errors):
-        member = super().frombuf(buf, encoding, errors)
-        # Neither producer needs extended headers or sparse files.
-        if member.type not in (tarfile.REGTYPE, tarfile.AREGTYPE, tarfile.DIRTYPE,
-                               tarfile.SYMTYPE, tarfile.LNKTYPE) or member.size < 0:
+    def _proc_member(self, archive):
+        # Validate before tarfile expands extended headers. Patched builds can bypass frombuf.
+        if self.type not in (tarfile.REGTYPE, tarfile.AREGTYPE, tarfile.DIRTYPE,
+                             tarfile.SYMTYPE, tarfile.LNKTYPE) or self.size < 0:
             raise ValueError("unsupported tar header")
-        return member
+        return super()._proc_member(archive)
 
 
 def members(archive, limit, directories):
@@ -120,6 +117,10 @@ def prepare_images(source, target, sha):
                     or not isinstance(layers, list)
                     or any(not isinstance(layer, str) or not LAYER.fullmatch(layer) for layer in layers)):
                 raise ValueError("invalid image config or layer path")
+            if config not in files:
+                raise ValueError("missing image config")
+            if files[config].size > MAX_JSON:
+                raise ValueError(f"image config too large: {config}")
             seen.update(names)
             referenced.update([config, *layers])
             clean_manifest.append({"Config": config, "RepoTags": names, "Layers": layers})
@@ -196,17 +197,37 @@ def deploy(root, command, source):
         with tempfile.TemporaryDirectory(prefix=".deploy-", dir=root) as work:
             stage = Path(work)
             prepare_bundle(root, stage, source, sha)
-            docker_env = {"HOME": str(root.parent), "PATH": "/usr/local/bin:/usr/bin:/bin", "IMAGE_TAG": sha}
+            docker_env = {"HOME": str(root.parent), "PATH": "/usr/local/bin:/usr/bin:/bin"}
 
-            def docker(*args, **kwargs):
+            def docker(*args, image_tag=None, **kwargs):
+                env = docker_env if image_tag is None else docker_env | {"IMAGE_TAG": image_tag}
                 try:
-                    return subprocess.run([DOCKER, *args], cwd=root, env=docker_env, check=True, **kwargs)
+                    return subprocess.run([DOCKER, *args], cwd=root, env=env, check=True, **kwargs)
                 except subprocess.CalledProcessError as exc:
                     raise ValueError(f"docker {' '.join(args)} failed (exit {exc.returncode})") from None
 
-            print("[deploy] Loading validated images", flush=True)
-            with (stage / "images.tar").open("rb") as images:
-                docker("load", stdin=images)
+            def remove_image(tag):
+                try:
+                    docker("image", "rm", "--no-prune", tag)
+                except ValueError as exc:
+                    print(f"[deploy] Warning: {exc}", file=sys.stderr)
+
+            compose = ("compose", "-f", "docker-compose.yml", "--env-file", ".env")
+            # Compose resolves dotenv quoting and interpolation. Capture it without logging secrets.
+            environment = docker(*compose, "config", "--no-interpolate", "--environment",
+                                 capture_output=True, text=True)
+            prior_tags = re.findall(r"(?m)^IMAGE_TAG=(.*)$", environment.stdout)
+            if len(prior_tags) > 1:
+                raise ValueError("ambiguous previous IMAGE_TAG in Compose environment")
+            previous_tag = prior_tags[0] if prior_tags else ""
+            requested_tags = [f"{repo}:{sha}" for repo in REPOS]
+            previous_tags = [f"{repo}:{previous_tag}" for repo in REPOS] if previous_tag else []
+            local_tags = set()
+            for tag in dict.fromkeys(requested_tags + previous_tags):
+                result = docker("image", "ls", "--quiet", tag, capture_output=True, text=True)
+                if result.stdout.strip():
+                    local_tags.add(tag)
+            has_previous = bool(previous_tags) and local_tags.issuperset(previous_tags)
 
             # Append a managed final assignment without rewriting server-owned dotenv values.
             dotenv = root / ".env"
@@ -222,33 +243,68 @@ def deploy(root, command, source):
             scripts = root / "scripts"
             new_scripts = stage / "scripts"
             old_scripts = stage / "previous-scripts"
-            compose = ("compose", "-f", "docker-compose.yml", "--env-file", ".env")
-            print(f"[deploy] Starting containers (IMAGE_TAG={sha})", flush=True)
+            backups = {}
+            app_started = False
             try:
+                # Keep previous images addressable even when reloading their exact tag.
+                for repo, tag in zip(REPOS, requested_tags):
+                    if tag in local_tags:
+                        backup = f"{repo}:deploy-backup-{stage.name.removeprefix('.deploy-')}"
+                        docker("image", "tag", tag, backup)
+                        backups[tag] = backup
+
+                print("[deploy] Loading validated images", flush=True)
+                with (stage / "images.tar").open("rb") as images:
+                    docker("load", stdin=images)
+
+                print(f"[deploy] Starting containers (IMAGE_TAG={sha})", flush=True)
                 if scripts.exists():
                     scripts.rename(old_scripts)
                 new_scripts.rename(scripts)
+                app_started = True
                 # A bind mount keeps the old directory even if the image ID is unchanged.
-                docker(*compose, "up", "-d", "--no-build", "--no-deps", "--force-recreate", "api")
-                docker(*compose, "up", "-d", "--no-build", "--remove-orphans", "--wait", "--wait-timeout", "120")
+                docker(*compose, "up", "-d", "--no-build", "--no-deps", "--force-recreate", "api",
+                       image_tag=sha)
+                docker(*compose, "up", "-d", "--no-build", "--remove-orphans", "--wait", "--wait-timeout", "120",
+                       image_tag=sha)
                 next_env.replace(dotenv)
-            except (OSError, ValueError):
-                if not new_scripts.exists():
-                    scripts.rename(new_scripts)
-                if old_scripts.exists():
-                    old_scripts.rename(scripts)
+            except (OSError, ValueError) as error:
+                if not next_env.exists():
+                    raise  # The final dotenv rename already committed the new deployment.
+                discarded = []
+                try:
+                    if not new_scripts.exists():
+                        scripts.rename(new_scripts)
+                    if old_scripts.exists():
+                        old_scripts.rename(scripts)
+                    for tag, backup in backups.items():
+                        discard = backup.replace(":deploy-backup-", ":deploy-discard-")
+                        try:
+                            docker("image", "tag", tag, discard)
+                            discarded.append(discard)
+                        except ValueError as exc:
+                            print(f"[deploy] Warning: {exc}", file=sys.stderr)
+                        docker("image", "tag", backup, tag)
+                    if app_started and has_previous:
+                        docker(*compose, "up", "-d", "--no-build", "--pull", "never", "--no-deps",
+                               "--force-recreate", "--wait", "--wait-timeout", "120", "api", "web")
+                    elif app_started:
+                        docker(*compose, "rm", "--stop", "--force", "api", "web", image_tag=sha)
+                except (OSError, ValueError) as recovery_error:
+                    raise ValueError(f"{error}. Rollback failed: {recovery_error}") from None
+                for temporary_tag in [*backups.values(), *discarded]:
+                    remove_image(temporary_tag)
                 raise
 
             print("[deploy] Removing old live-talk image tags", flush=True)
+            for backup in backups.values():
+                remove_image(backup)
             for repo in REPOS:
                 result = docker("images", repo, "--format", "{{.Repository}}:{{.Tag}}",
                                 capture_output=True, text=True)
                 for tag in result.stdout.splitlines():
                     if tag != f"{repo}:{sha}" and re.fullmatch(rf"{repo}:[\w][\w.-]{{0,127}}", tag, re.ASCII):
-                        try:
-                            docker("rmi", tag)
-                        except ValueError as exc:
-                            print(f"[deploy] Warning: {exc}", file=sys.stderr)
+                        remove_image(tag)
             docker(*compose, "ps")
             print("[deploy] Complete")
 

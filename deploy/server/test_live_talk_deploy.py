@@ -17,9 +17,9 @@ COMPOSE = b"services: {}\n"
 BLOB = "blobs/sha256/" + "b" * 64
 
 
-def make_tar(entries):
+def make_tar(entries, format=tarfile.USTAR_FORMAT):
     result = io.BytesIO()
-    with tarfile.open(fileobj=result, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+    with tarfile.open(fileobj=result, mode="w", format=format) as archive:
         for name, data, kind in entries:
             member = tarfile.TarInfo(name)
             member.type = kind
@@ -34,7 +34,8 @@ def file_entry(name, data):
     return name, data, tarfile.REGTYPE
 
 
-def bundle(tags=TAGS, extra=(), compose=COMPOSE, oci_name=None):
+def bundle(tags=TAGS, extra=(), compose=COMPOSE, oci_name=None, config=b"{}",
+           image_extra=(), image_format=tarfile.USTAR_FORMAT):
     manifest = [{"Config": BLOB, "RepoTags": [tag], "Layers": []} for tag in tags]
     index = {"manifests": [
         {"annotations": {
@@ -46,8 +47,9 @@ def bundle(tags=TAGS, extra=(), compose=COMPOSE, oci_name=None):
     images = make_tar([
         file_entry("manifest.json", json.dumps(manifest).encode()),
         file_entry("index.json", json.dumps(index).encode()),
-        file_entry(BLOB, b"{}"),
-    ])
+        file_entry(BLOB, config),
+        *image_extra,
+    ], format=image_format)
     return make_tar([
         file_entry("compose.sha256", hashlib.sha256(compose).hexdigest().encode() + b"\n"),
         file_entry("images.tar", images),
@@ -74,8 +76,33 @@ set -eu
 printf '%s\n' "$*" >> docker.log
 case "$1" in
   load) cat > loaded.tar ;;
-  images) printf '%s:old\n%s:%s\n' "$2" "$2" "$IMAGE_TAG" ;;
-  compose) test ! -e fail-compose ;;
+  images) printf '%s:old\n' "$2" ;;
+  image)
+    if [ "$2" = ls ]; then
+      if [ -e same-tag ] || { [ "${4##*:}" = old ] && [ ! -e missing-images ]; }; then
+        printf 'sha256:previous\n'
+      fi
+    fi ;;
+  compose)
+    case " $* " in
+      *' config '*)
+        grep '^IMAGE_TAG=' .env | tail -1
+        ;;
+      *' up '*)
+        if [ -z "${IMAGE_TAG:-}" ]; then
+          test -f scripts/old.json
+          printf 'previous release\n' > running
+        else
+          test -f scripts/new.json
+          printf 'new release\n' > running
+          case " $* " in
+            *' --wait '*) test ! -e fail-compose ;;
+          esac
+        fi
+        ;;
+      *' rm '*) rm -f running ;;
+    esac
+    ;;
 esac
 """)
         docker.chmod(0o755)
@@ -95,9 +122,9 @@ esac
                               for tag in image["RepoTags"]], TAGS)
         log = self.root.joinpath("docker.log").read_text()
         self.assertIn("--wait --wait-timeout 120", log)
-        self.assertIn("rmi live-talk-web:old", log)
-        self.assertIn("rmi live-talk-api:old", log)
-        self.assertNotIn(f"rmi {TAGS[0]}", log)
+        self.assertIn("image rm --no-prune live-talk-web:old", log)
+        self.assertIn("image rm --no-prune live-talk-api:old", log)
+        self.assertNotIn(f"image rm --no-prune {TAGS[0]}", log)
         self.assertEqual(list(self.root.glob(".deploy-*")), [])
 
     def test_rejects_before_docker_or_live_file_changes(self):
@@ -107,6 +134,7 @@ esac
             (COMMAND + "\n", b"", "command"),
             (COMMAND, bundle(tags=[TAGS[0], "caddy:2-alpine"]), "RepoTags"),
             (COMMAND, bundle(oci_name="docker.io/library/caddy:2-alpine"), "OCI"),
+            (COMMAND, bundle(config=b" " * (1024 * 1024 + 1)), "image config too large"),
             (COMMAND, bundle(extra=[file_entry("scripts/../bad.json", b"{}")]), "bundle entry"),
             (COMMAND, bundle(extra=[file_entry("/scripts/bad.json", b"{}")]), "bundle entry"),
             (COMMAND, bundle(extra=[("scripts/link.json", b"", tarfile.SYMTYPE)]), "bundle entry"),
@@ -121,6 +149,20 @@ esac
                 self.assertTrue(self.root.joinpath("scripts/old.json").is_file())
                 self.assertEqual(list(self.root.glob(".deploy-*")), [])
 
+    def test_rejects_extended_tar_headers(self):
+        for kind, data in [
+            ("PAX", bundle(image_format=tarfile.PAX_FORMAT,
+                           image_extra=[file_entry("p" * 102, b"")])),
+            ("GNU longname", bundle(image_format=tarfile.GNU_FORMAT,
+                                    image_extra=[file_entry("g" * 102, b"")])),
+            ("GNU sparse", bundle(image_format=tarfile.GNU_FORMAT,
+                                  image_extra=[("sparse", b"", tarfile.GNUTYPE_SPARSE)])),
+        ]:
+            with self.subTest(kind=kind):
+                with self.assertRaisesRegex(ValueError, "unsupported tar header"):
+                    self.deploy(self.root, COMMAND, io.BytesIO(data))
+                self.assertFalse(self.root.joinpath("docker.log").exists())
+
     def test_compose_failure_restores_scripts(self):
         self.root.joinpath("fail-compose").touch()
         with self.assertRaisesRegex(ValueError, "docker compose .* up"):
@@ -128,7 +170,55 @@ esac
         self.assertEqual(self.root.joinpath(".env").read_bytes(), self.env)
         self.assertTrue(self.root.joinpath("scripts/old.json").is_file())
         self.assertFalse(self.root.joinpath("scripts/new.json").exists())
+        self.assertEqual(self.root.joinpath("running").read_text(), "previous release\n")
+        self.assertIn("--force-recreate --wait --wait-timeout 120 api web",
+                      self.root.joinpath("docker.log").read_text())
         self.assertEqual(list(self.root.glob(".deploy-*")), [])
+
+    def test_first_deploy_failure_removes_only_app_containers(self):
+        self.root.joinpath(".env").write_bytes(b"DOMAIN=server.example\n")
+        self.root.joinpath("scripts/old.json").unlink()
+        self.root.joinpath("scripts").rmdir()
+        self.root.joinpath("fail-compose").touch()
+        with self.assertRaisesRegex(ValueError, "docker compose .* up"):
+            self.deploy(self.root, COMMAND, io.BytesIO(bundle()))
+        self.assertEqual(self.root.joinpath(".env").read_bytes(), b"DOMAIN=server.example\n")
+        self.assertFalse(self.root.joinpath("scripts").exists())
+        self.assertFalse(self.root.joinpath("running").exists())
+        self.assertIn("rm --stop --force api web", self.root.joinpath("docker.log").read_text())
+        self.assertEqual(list(self.root.glob(".deploy-*")), [])
+
+    def test_prior_tag_without_local_images_cannot_be_restarted(self):
+        self.root.joinpath("missing-images").touch()
+        self.root.joinpath("fail-compose").touch()
+        with self.assertRaisesRegex(ValueError, "docker compose .* up"):
+            self.deploy(self.root, COMMAND, io.BytesIO(bundle()))
+        self.assertTrue(self.root.joinpath("scripts/old.json").is_file())
+        self.assertEqual(self.root.joinpath(".env").read_bytes(), self.env)
+        self.assertFalse(self.root.joinpath("running").exists())
+
+    def test_same_sha_rolls_back_original_tags(self):
+        self.root.joinpath(".env").write_bytes(f"IMAGE_TAG={SHA}\n".encode())
+        self.root.joinpath("same-tag").touch()
+        self.root.joinpath("fail-compose").touch()
+        with self.assertRaisesRegex(ValueError, "docker compose .* up"):
+            self.deploy(self.root, COMMAND, io.BytesIO(bundle()))
+        log = self.root.joinpath("docker.log").read_text()
+        for tag in TAGS:
+            repo = tag.split(":")[0]
+            self.assertRegex(log, rf"image tag {tag} {repo}:deploy-backup-")
+            self.assertRegex(log, rf"image tag {repo}:deploy-backup-\S+ {tag}")
+            self.assertRegex(log, rf"image rm --no-prune {repo}:deploy-backup-")
+            self.assertRegex(log, rf"image rm --no-prune {repo}:deploy-discard-")
+        self.assertEqual(self.root.joinpath("running").read_text(), "previous release\n")
+
+    def test_cleanup_removes_only_backups_of_overwritten_tags(self):
+        self.root.joinpath("same-tag").touch()
+        self.deploy(self.root, COMMAND, io.BytesIO(bundle()))
+        log = self.root.joinpath("docker.log").read_text()
+        for repo in (tag.split(":")[0] for tag in TAGS):
+            self.assertRegex(log, rf"image rm --no-prune {repo}:deploy-backup-")
+        self.assertNotIn("image prune", log)
 
     def test_rejects_concurrent_and_oversized_uploads(self):
         with (self.root / ".deploy.lock").open("a") as lock:
