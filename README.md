@@ -54,7 +54,7 @@ docker compose up -d --build web                                      # 이 PC �
   터널은 systemd 사용자 서비스 [deploy/tts-tunnel/live-talk-tts-tunnel.service](deploy/tts-tunnel/live-talk-tts-tunnel.service) 로 띄웁니다 (설치 방법은 파일 머리말). 상태: `systemctl --user status live-talk-tts-tunnel`
 - 서버의 `~/live-talk/` 에 [deploy/](deploy/) 의 파일과 `scripts/`(= `public/scripts`)가 올라가고 [deploy/remote-deploy.sh](deploy/remote-deploy.sh) 가 컨테이너를 바꿉니다.
 - 필요한 설정 (Settings → Secrets and variables → Actions): secrets `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`(배포 전용 키), `DEPLOY_KNOWN_HOSTS`(`ssh-keyscan` 결과), variable `DEPLOY_DOMAIN`.
-- 별도 Compose 프로젝트의 Caddy 가 HTTPS 를 처리합니다. 인증서를 발급하려면 도메인의 A 레코드가 서버 IP 를 가리켜야 합니다.
+- 공용 Caddy가 HTTPS를 처리하고 외부 Docker 네트워크 `edge`를 통해 `live-talk-web:80`으로 요청을 전달합니다. 인증서를 발급하려면 도메인의 A 레코드가 서버 IP 를 가리켜야 합니다.
 - 외부 LLM 을 붙이려면 서버의 `~/live-talk/.env` 에 `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` 를 넣고 `docker compose up -d` 합니다 (배포 때 지워지지 않음).
 
 ## 시청자 채팅

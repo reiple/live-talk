@@ -1,7 +1,7 @@
 # personal-server 배포용 (GitHub Actions 가 main 에 머지될 때 자동으로 올린다. .github/workflows/deploy.yml)
 #
 #   브라우저 ──HTTPS──▶ 별도 운영 Caddy ──▶ web (nginx, 정적 화면 + /api 프록시) ──▶ api (:8787)
-# 외부 Caddy 는 기본 네트워크 live-talk_default 에 연결해 web:80 으로 요청을 전달한다.
+# 외부 Caddy는 edge 네트워크에서 live-talk-web:80으로 요청을 전달한다.
 #
 # web, api, tts-relay 를 띄운다. api 가 실시간 시청자 채팅을 나눠 주고 tts-relay 가 외부 TTS 를 연결한다.
 # 이미지는 Actions 에서 빌드해 docker load 로 올리므로 여기서는 빌드하지 않는다.
@@ -17,6 +17,10 @@ services:
     environment:
       API_URL: http://api:8787
     depends_on: [api]
+    networks:
+      default:
+      edge:
+        aliases: [live-talk-web]
     mem_limit: 64m
     restart: unless-stopped
     logging: *logging
@@ -74,3 +78,7 @@ services:
     mem_limit: 32m
     restart: unless-stopped
     logging: *logging
+
+networks:
+  edge:
+    external: true
