@@ -1,31 +1,17 @@
 # personal-server 배포용 (GitHub Actions 가 main 에 머지될 때 자동으로 올린다. .github/workflows/deploy.yml)
 #
-#   브라우저 ──HTTPS──▶ caddy (:80/:443, Let's Encrypt 자동) ──▶ web (nginx, 정적 화면 + /api 프록시) ──▶ api (:8787)
+#   브라우저 ──HTTPS──▶ 별도 운영 Caddy ──▶ web (nginx, 정적 화면 + /api 프록시) ──▶ api (:8787)
+# 외부 Caddy 는 기본 네트워크 live-talk_default 에 연결해 web:80 으로 요청을 전달한다.
 #
-# 서버 사양(1 vCPU, 1GB)으로는 LLM/TTS 를 돌릴 수 없어 web + api 만 띄운다.
-# AI 자유 대화와 음성은 꺼진 채로 동작하고, 실시간 시청자 채팅은 api 가 나눠 준다.
+# web, api, tts-relay 를 띄운다. api 가 실시간 시청자 채팅을 나눠 주고 tts-relay 가 외부 TTS 를 연결한다.
 # 이미지는 Actions 에서 빌드해 docker load 로 올리므로 여기서는 빌드하지 않는다.
-# 값(IMAGE_TAG, DOMAIN)은 배포 스크립트가 같은 폴더의 .env 에 써 둔다.
+# IMAGE_TAG 는 배포 스크립트가 같은 폴더의 .env 에 써 둔다.
 
 x-logging: &logging
   driver: json-file
   options: { max-size: "10m", max-file: "3" }
 
 services:
-  caddy:
-    image: caddy:2-alpine
-    ports: ["80:80", "443:443", "443:443/udp"]
-    environment:
-      DOMAIN: ${DOMAIN:?DOMAIN 이 필요합니다}
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
-    depends_on: [web]
-    mem_limit: 128m
-    restart: unless-stopped
-    logging: *logging
-
   web:
     image: live-talk-web:${IMAGE_TAG:?IMAGE_TAG 가 필요합니다}
     environment:
@@ -88,7 +74,3 @@ services:
     mem_limit: 32m
     restart: unless-stopped
     logging: *logging
-
-volumes:
-  caddy_data: {}
-  caddy_config: {}
