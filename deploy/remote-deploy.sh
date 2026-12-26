@@ -3,7 +3,7 @@
 #
 #   IMAGE_TAG=<커밋 sha> DOMAIN=<도메인> ./remote-deploy.sh
 #
-# 같은 폴더에 Actions 가 올려 둔 images.tar.gz(web/api 이미지), docker-compose.yml, Caddyfile, scripts/ 가 있어야 한다.
+# 같은 폴더에 Actions 가 올려 둔 images.tar.gz(web/api 이미지), docker-compose.yml, scripts/ 가 있어야 한다.
 set -euo pipefail
 cd "$(dirname "$0")"
 

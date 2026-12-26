@@ -43,7 +43,7 @@ docker compose up -d --build web                                      # 이 PC �
 `main` 에 머지되면 GitHub Actions([.github/workflows/deploy.yml](.github/workflows/deploy.yml))가 테스트 → 이미지 빌드 → 서버 배포를 합니다. Actions 탭에서 **Run workflow** 로 직접 실행할 수도 있습니다.
 
 ```
-브라우저 ──HTTPS──▶ caddy (Let's Encrypt 자동) ──▶ web (nginx) ──/api──▶ api
+브라우저 ──HTTPS──▶ 별도 운영 Caddy ──▶ web (nginx) ──/api──▶ api
 ```
 
 - 서버 사양(1 vCPU, 1GB)이 작아 이미지는 Actions 에서 빌드해 `docker save` → `scp` → `docker load` 로 옮깁니다. LLM 은 띄우지 않으므로 AI 자유 대화는 꺼지고, 실시간 시청자 채팅은 동작합니다.
@@ -54,7 +54,7 @@ docker compose up -d --build web                                      # 이 PC �
   터널은 systemd 사용자 서비스 [deploy/tts-tunnel/live-talk-tts-tunnel.service](deploy/tts-tunnel/live-talk-tts-tunnel.service) 로 띄웁니다 (설치 방법은 파일 머리말). 상태: `systemctl --user status live-talk-tts-tunnel`
 - 서버의 `~/live-talk/` 에 [deploy/](deploy/) 의 파일과 `scripts/`(= `public/scripts`)가 올라가고 [deploy/remote-deploy.sh](deploy/remote-deploy.sh) 가 컨테이너를 바꿉니다.
 - 필요한 설정 (Settings → Secrets and variables → Actions): secrets `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`(배포 전용 키), `DEPLOY_KNOWN_HOSTS`(`ssh-keyscan` 결과), variable `DEPLOY_DOMAIN`.
-- 도메인의 A 레코드가 서버 IP 를 가리켜야 HTTPS 인증서가 발급됩니다. 레코드를 나중에 추가해도 caddy 가 다시 시도합니다.
+- 별도 Compose 프로젝트의 Caddy 가 HTTPS 를 처리합니다. 인증서를 발급하려면 도메인의 A 레코드가 서버 IP 를 가리켜야 합니다.
 - 외부 LLM 을 붙이려면 서버의 `~/live-talk/.env` 에 `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` 를 넣고 `docker compose up -d` 합니다 (배포 때 지워지지 않음).
 
 ## 시청자 채팅

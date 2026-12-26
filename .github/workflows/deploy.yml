@@ -58,7 +58,7 @@ jobs:
       - name: 배포 묶음 만들기
         run: |
           mkdir -p bundle/scripts
-          cp deploy/docker-compose.yml deploy/Caddyfile deploy/remote-deploy.sh bundle/
+          cp deploy/docker-compose.yml deploy/remote-deploy.sh bundle/
           cp -r public/scripts/. bundle/scripts/
           tar czf bundle.tgz -C bundle .
 
