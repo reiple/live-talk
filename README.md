@@ -6,6 +6,8 @@
 
 ## 실행
 
+진행자 원본 이미지(`character/`)는 Git LFS로 관리합니다. 클론 전에 [git-lfs](https://git-lfs.com)를 설치하고 `git lfs install`을 한 번 실행하세요 (이미 클론했다면 `git lfs pull`). 원본은 리그 에셋을 다시 만들 때만 필요하고, 실행과 빌드에는 필요하지 않습니다.
+
 ```bash
 npm install
 npm run dev        # http://localhost:5173
@@ -247,13 +249,27 @@ docker compose stop tts        # 음성 끄기 (브라우저는 효과음으로 
 채팅에 `:이름:` 으로 입력하거나 입력창 왼쪽 버튼으로 고릅니다.
 `똑똑웃음` `똑똑놀람` `똑똑눈물` `똑똑화남` `하트` `웨이퍼` `ㅋㅋ` `박수` — 모두 `src/chat/emotes.ts` 에 코드로 그린 오리지널 SVG입니다.
 
+### 진행자 외형 선택
+
+방송 시작 화면에서 진행자(첫 번째 캐릭터 `host`)의 외형을 고를 수 있습니다. 선택은 방송별로 브라우저에 저장되고, 이름·대사·AI 페르소나·TTS 목소리는 스크립트 그대로입니다.
+
+| 외형 | 설명 |
+|---|---|
+| 기본 로봇 | 아래의 3D 리그 로봇 |
+| 모드 1 · 2D 리그 | `public/rigs/mod1` ([robot-rig-2](https://github.com/reiple/robot-rig-2) `5d7569f` 기반 WebGL 리그) |
+| 모드 2 · 2D 리그 | 같은 실행기를 `?rig=mod2` 로 공유, 에셋은 `tools/prep-mod2.py` 로 생성 |
+| 모드 3 · 2D 리그 | 같은 실행기를 `?rig=mod3` 로 공유, 에셋은 `tools/prep-mod3.py` 로 생성 |
+| 내장 2D | 코드로 그린 캐릭터 |
+
+2D 리그는 방송의 표정·시선·TTS 음량에 맞춰 표정 전환, 눈 깜빡임, 립싱크를 합니다. WebGL2 가 없으면 내장 2D 로 대체합니다. 리그 구조, 에셋 재생성 방법, 다음 단계 계획은 [docs/host-profiles.md](docs/host-profiles.md) 에 있습니다.
+
 ### 캐릭터 이미지 교체
 
 데모 방송의 똑똑이는 **3D 리그 로봇**(`public/models/robot.glb`, [reiple/robot-rig-1](https://github.com/reiple/robot-rig-1)의 Blender 리그)입니다. 캐릭터 정의에 `model`(glTF/GLB 경로)을 넣으면 three.js 로 그리며, 표정은 셰이프키(`blink_L/R`, `eyeSmile`, `mouthOpen`, `smile`, `pucker`, `browUp/Down`)와 뼈(`hips`·`chest`·`neck`·`head`, 팔, `antenna`, `eye_L/R`)로 만듭니다.
 
 - **그린 얼굴** (`"face": "drawn"`, 데모 방송 기본값): 얼굴 메시 대신 머리 앞면에 눈·입·볼을 그립니다 (`src/stage/drawnFace.ts`). 색은 캐릭터 시그니처(노란 발광 눈, 크림색 이빨)를 그대로 쓰고, 화남은 `> <` 눈, 슬픔은 눈물처럼 무섭지 않은 표정으로 그립니다. 머리가 1.14배 커지고, 표정이 바뀔 때 몸이 한 번 통 튀며, 웃을 때 좌우로 흔들흔들합니다. 방향과 비교는 [docs/cute-direction.md](docs/cute-direction.md).
 - `face` 를 빼면(`"mesh"`) 모델의 얼굴 셰이프키를 그대로 씁니다.
-- 음성 볼륨에 맞춰 입이 열리고 가슴 그릴이 빛나며, 고개·시선이 마우스를 따라옵니다. 안테나와 팔은 스프링으로 흔들립니다.
+- 음성 볼륨에 맞춰 입이 열리고 가슴 그릴이 빛납니다. 고개·시선이 마우스를 따라오는 기능은 기본으로 꺼져 있고, 운영 패널의 **마우스 따라 움직이기** 로 켭니다 (브라우저에 저장). 안테나와 팔은 스프링으로 흔들립니다.
 - 표정별 리그 값은 `src/stage/rigPose.ts` 에서 조정합니다 (`RIG_EXPRS`: 셰이프키 얼굴, `RIG_EXPRS_DRAWN`: 그린 얼굴). 같은 뼈·셰이프키 이름을 가진 다른 모델로 바꿔 끼울 수 있습니다.
 - 표정 비교 실험 페이지: `npm run dev` 후 `/lab/cute.html`
 - three.js 는 `model` 캐릭터가 있을 때만 따로 불러옵니다. WebGL 이 없거나 모델을 못 불러오면 `sprites` 또는 코드로 그린 캐릭터(`palette`)로 대신합니다.

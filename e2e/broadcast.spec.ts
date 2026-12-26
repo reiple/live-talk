@@ -58,6 +58,106 @@ test('시작 전 대기 화면 → 클릭 시 방송 시작, 이름표와 첫 �
   await expect(page.locator('.char')).toHaveCount(1);
 });
 
+test('방송 시작 전 외형을 선택하면 2D 리그가 표정과 움직임을 그리고 다시 열어도 선택이 유지된다', async ({ page }) => {
+  const script = fixture([
+    { cmd: 'show', who: 'host', expr: 'smile' },
+    { cmd: 'say', who: 'host', expr: 'angry', text: '진행 중' },
+  ]);
+  await open(page, script);
+  await expect(page.locator('#host-picker')).toBeVisible();
+  await page.getByRole('radio', { name: /모드 1/ }).check();
+  await page.locator('#start-overlay').click();
+  const rig = page.frameLocator('.char.rig2 iframe');
+  await expect(rig.locator('#cv')).toHaveAttribute('data-expr', 'angry');
+  await expect(rig.locator('#cv')).toHaveAttribute('data-ready', 'true');
+  await expect(page.locator('.char.rig2 > canvas')).toBeVisible();
+  expect(await page.locator('.char.rig2 > canvas').evaluate((canvas: HTMLCanvasElement) =>
+    canvas.getContext('2d')!.getImageData(0, 0, 1, 1).data[3],
+  )).toBe(0);
+  await expect.poll(() => rig.locator('#cv').evaluate((canvas: HTMLCanvasElement) => {
+    const gl = canvas.getContext('webgl2')!;
+    const pixel = new Uint8Array(4);
+    gl.readPixels(canvas.width / 2, canvas.height / 3, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    return pixel[3];
+  })).toBeGreaterThan(0);
+  await expect(page.locator('.nameplate')).toHaveText('하루');
+  await page.reload();
+  await expect(page.getByRole('radio', { name: /모드 1/ })).toBeChecked();
+  await page.getByRole('radio', { name: /기본 로봇/ }).check();
+  await page.locator('#start-overlay').click();
+  await expect(page.locator('.char.rig2')).toHaveCount(0);
+});
+
+test('모드 2를 선택하면 자체 그림으로 투명한 2D 리그를 그리고 음량에 맞춰 입을 움직인다', async ({ page }) => {
+  await open(page, fixture([{ cmd: 'show', who: 'host', expr: 'smile' }, { cmd: 'say', who: 'host', text: '안녕하세요' }]),
+    { ...MANUAL, voice: false });
+  await page.getByRole('radio', { name: /모드 2/ }).check();
+  await expect.poll(() => page.locator('.host-option img[src="/rigs/mod2/assets/expr-smile.webp"]')
+    .evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  const assets = page.waitForResponse((r) => r.url().endsWith('/rigs/mod2/assets/rig.json') && r.ok());
+  await page.locator('#start-overlay').click();
+  await assets;
+  const frame = page.locator('.char.rig2 iframe');
+  await expect(frame).toHaveAttribute('src', '/rigs/mod1/index.html?embed=1&rig=mod2');
+  const canvas = page.frameLocator('.char.rig2 iframe').locator('#cv');
+  await expect(canvas).toHaveAttribute('data-ready', 'true');
+  await expect(canvas).toHaveAttribute('data-expr', 'smile');
+  await expect(page.locator('.char.rig2 > canvas')).toBeVisible();
+  await expect.poll(() => page.locator('.char.rig2 > canvas').evaluate((c: HTMLCanvasElement) => {
+    const ctx = c.getContext('2d')!;
+    return [ctx.getImageData(0, 0, 1, 1).data[3], ctx.getImageData(450, 290, 1, 1).data[3]];
+  })).toEqual([0, 255]);
+  await typed(page);
+  await frame.evaluate((iframe: HTMLIFrameElement) => iframe.contentWindow!.postMessage(
+    { type: 'rig2-pose', expr: 'smile', mouth: 0.8 }, location.origin,
+  ));
+  await expect(canvas).toHaveAttribute('data-mouth', '0.8');
+  await page.reload();
+  await expect(page.getByRole('radio', { name: /모드 2/ })).toBeChecked();
+});
+
+test('모드 3은 자체 에셋으로 투명한 리그를 그리고 표정·입 신호를 받는다', async ({ page }) => {
+  await open(page, fixture([{ cmd: 'show', who: 'host', expr: 'smile' }, { cmd: 'say', who: 'host', text: '안녕!' }]),
+    { ...MANUAL, voice: false });
+  await page.getByRole('radio', { name: /모드 3/ }).check();
+  await expect.poll(() => page.locator('.host-option img[src="/rigs/mod3/assets/expr-smile.webp"]')
+    .evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  const picker = (await page.locator('#start-screen').boundingBox())!;
+  const heading = (await page.locator('#host-picker legend').boundingBox())!;
+  expect(heading.y).toBeGreaterThanOrEqual(picker.y);
+  const assets = page.waitForResponse((r) => r.url().endsWith('/rigs/mod3/assets/rig.json') && r.ok(),
+    { timeout: 10000 });
+  await page.locator('#start-overlay').click();
+  await assets;
+  const frame = page.locator('.char.rig2 iframe');
+  await expect(frame).toHaveAttribute('src', '/rigs/mod1/index.html?embed=1&rig=mod3');
+  const canvas = page.frameLocator('.char.rig2 iframe').locator('#cv');
+  await expect(canvas).toHaveAttribute('data-ready', 'true');
+  await expect(canvas).toHaveAttribute('data-expr', 'smile');
+  await expect.poll(() => page.locator('.char.rig2 > canvas').evaluate((c: HTMLCanvasElement) => {
+    const ctx = c.getContext('2d')!;
+    return [ctx.getImageData(0, 0, 1, 1).data[3], ctx.getImageData(450, 290, 1, 1).data[3]];
+  })).toEqual([0, 255]);
+  await typed(page);
+  await frame.evaluate((iframe: HTMLIFrameElement) => iframe.contentWindow!.postMessage(
+    { type: 'rig2-pose', expr: 'angry', mouth: 0.8 }, location.origin,
+  ));
+  await expect(canvas).toHaveAttribute('data-expr', 'angry');
+  await expect(canvas).toHaveAttribute('data-mouth', '0.8');
+  await page.reload();
+  await expect(page.getByRole('radio', { name: /모드 3/ })).toBeChecked();
+});
+
+test('내장 2D 외형을 선택하면 모델 대신 SVG 캐릭터가 진행한다', async ({ page }) => {
+  await open(page, fixture([{ cmd: 'show', who: 'host' }, { cmd: 'say', who: 'host', text: '안녕' }], {
+    characters: { host: { name: '하루', model: '/models/robot.glb' } },
+  }));
+  await page.getByRole('radio', { name: /내장 2D/ }).check();
+  await page.locator('#start-overlay').click();
+  await expect(page.locator('.char .pc')).toHaveCount(1);
+  await expect(page.locator('.nameplate')).toHaveText('하루');
+});
+
 test('출력 중 클릭 → 전체 표시, 다시 클릭 → 다음 대사', async ({ page }) => {
   await start(
     page,
@@ -486,15 +586,36 @@ test('이모티콘: 선택창에서 넣으면 코드가 입력되고, 채팅에 
   await expect(page.locator('.msg').last()).toContainText('없는 :코드: 는 글자로');
 });
 
-test('캐릭터 시선이 마우스를 따라간다', async ({ page }) => {
+test('마우스 따라 얼굴 움직이기는 기본 꺼짐이며 운영 패널에서 켜고 끌 수 있다', async ({ page }) => {
   await start(page, fixture([{ cmd: 'say', who: 'host', text: '어디 보고 있어?' }]));
   await expect(page.locator('.char')).toHaveCount(1);
   const iris = page.locator('.char .iris').first();
   const r = (await stage(page).boundingBox())!;
+  const initial = await iris.evaluate((e) => (e as SVGElement).style.transform);
+  await page.mouse.move(r.x + 5, r.y + r.height / 3);
+  await page.waitForTimeout(100);
+  expect(await iris.evaluate((e) => (e as SVGElement).style.transform)).toBe(initial);
+  await page.locator('#admin-btn').click();
+  const toggle = page.locator('#adm-mouse-follow');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#admin-close').click();
   await page.mouse.move(r.x + 5, r.y + r.height / 3);
   await expect.poll(() => iris.evaluate((e) => (e as SVGElement).style.transform)).toMatch(/translate\(-/);
   await page.mouse.move(r.x + r.width - 5, r.y + r.height / 3);
   await expect.poll(() => iris.evaluate((e) => (e as SVGElement).style.transform)).toMatch(/translate\(\d/);
+  await page.locator('#admin-btn').click();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(() => iris.evaluate((e) => (e as SVGElement).style.transform)).toBe(initial);
+  await page.locator('#admin-close').click();
+  await page.mouse.move(r.x + 5, r.y + r.height / 3);
+  await page.waitForTimeout(100);
+  expect(await iris.evaluate((e) => (e as SVGElement).style.transform)).toBe(initial);
+  await page.reload();
+  await page.locator('#admin-btn').click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('3D 리그 캐릭터: 그린 얼굴(face: drawn)로 불러오고 표정을 바꿔도 대체 캐릭터로 넘어가지 않는다', async ({ page }) => {
@@ -980,6 +1101,18 @@ test('음성 립싱크: 소리가 나는 동안 입이 열렸다 닫힌다', asy
   await expect(mouth).toHaveClass(/\bopen\b/, { timeout: 2000 });
   await typed(page);
   await expect(mouth).not.toHaveClass(/\bopen\b/);
+});
+
+test('모드 1 리그도 TTS 음량을 받아 입을 움직인다', async ({ page }) => {
+  await mockTts(page, { seconds: 2.4 });
+  await open(page, voiceScript(), { charMs: 500, auto: false });
+  await page.getByRole('radio', { name: /모드 1/ }).check();
+  await page.locator('#start-overlay').click();
+  const canvas = page.frameLocator('.char.rig2 iframe').locator('#cv');
+  await expect(canvas).toHaveAttribute('data-ready', 'true');
+  await expect.poll(async () => Number(await canvas.getAttribute('data-mouth'))).toBeGreaterThan(0);
+  await typed(page);
+  await expect(canvas).toHaveAttribute('data-mouth', '0');
 });
 
 test('음성 재생 중 클릭하면 음성을 멈추고 다음으로 넘어갈 수 있다', async ({ page }) => {

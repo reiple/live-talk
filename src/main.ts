@@ -13,6 +13,7 @@ import { DialogueBox, type DialogueSettings } from './dialogue/DialogueBox';
 import { ScriptRunner } from './script/ScriptRunner';
 import type { ScriptFile, Trigger } from './script/types';
 import { CharacterLayer, EXPRESSION_NAMES } from './stage/characters';
+import { HOST_PROFILES, hostAppearance, hostProfileId } from './stage/hostProfiles';
 import { Stage } from './stage/Stage';
 import { AiClient } from './ai/AiClient';
 import { VoicePlayer } from './audio/Voice';
@@ -55,9 +56,10 @@ const saveSettings = () => store.set('lt.settings', settings);
 /** 운영 설정. 가상 시청자 채팅(봇)은 기본으로 꺼져 있다 */
 interface AdminSettings {
   bots: boolean;
+  mouseFollow: boolean;
 }
 const ADMIN_KEY = 'lt.admin';
-const adminSettings: AdminSettings = store.get(ADMIN_KEY, { bots: false });
+const adminSettings: AdminSettings = store.get(ADMIN_KEY, { bots: false, mouseFollow: false });
 
 /* ---------------- 부트스트랩 ---------------- */
 async function boot() {
@@ -75,6 +77,9 @@ async function boot() {
     if (!r.ok) throw new Error(`스크립트를 불러오지 못했습니다: ${SCRIPT_URL}`);
     return r.json();
   });
+  const hostId = Object.keys(file.characters)[0];
+  const host = file.characters[hostId];
+  setupHostPicker(file, hostId, SCRIPT_NAME);
 
   const gate = new Gate();
   const sound = new SoundManager();
@@ -86,8 +91,6 @@ async function boot() {
   const chars = new CharacterLayer($('#char-layer'), file.characters);
   const dialogue = new DialogueBox($('#dialogue'), $('#dlg-live'), sound, gate, () => settings);
   const chat = new ChatPanel($('#chat'));
-  const hostId = Object.keys(file.characters)[0];
-  const host = file.characters[hostId];
 
   const stats = { viewers: randInt(1180, 1460), startedAt: 0 };
 
@@ -257,12 +260,45 @@ async function boot() {
   stage.showScreen('방송 준비 중…');
   const overlay = $<HTMLButtonElement>('#start-overlay');
   overlay.addEventListener('click', () => {
-    overlay.remove();
+    $('#start-screen').remove();
     startBroadcast();
   });
 
   setupPlayer({ gate, sound, dialogue, stage, chars, runner, vote, voice, startBroadcast });
   setupAdmin({ runner, gate, dialogue, chars, stage, chat, vote, ai, voice, freetalk, hostId, file, donate, startBroadcast, bots, stats });
+}
+
+/** 방송 시작 전 진행자 외형을 선택하고 방송별로 저장한다. */
+function setupHostPicker(file: ScriptFile, hostId: string, scriptName: string) {
+  const host = file.characters[hostId];
+  const root = $('#host-options');
+  if (!host) {
+    $('#host-picker').hidden = true;
+    return;
+  }
+  const key = `lt.host.${scriptName}`;
+  const selected = hostProfileId(store.get(key, { id: 'original' }).id);
+  for (const profile of HOST_PROFILES) {
+    const label = h('label', 'host-option');
+    const radio = h('input') as HTMLInputElement;
+    radio.type = 'radio';
+    radio.name = 'host-profile';
+    radio.value = profile.id;
+    radio.checked = selected === profile.id;
+    if (profile.preview.endsWith('.webp')) {
+      const img = h('img') as HTMLImageElement;
+      img.src = profile.preview;
+      img.alt = '';
+      label.append(radio, img);
+    } else label.append(radio, h('span', 'host-icon', profile.id === 'original' ? '🤖' : '◉'));
+    label.append(h('span', '', profile.label));
+    radio.addEventListener('change', () => {
+      file.characters[hostId] = hostAppearance(host, profile.id);
+      store.set(key, { id: profile.id });
+    });
+    root.append(label);
+  }
+  file.characters[hostId] = hostAppearance(host, selected);
 }
 
 /* ================================================================== */
@@ -448,26 +484,28 @@ function setupPlayer(x: {
   x.stage.onFit = updateLift;
   updateLift();
 
-  // 캐릭터 시선이 마우스를 따라온다 (CHR-07)
+  // 운영 패널에서 켜야 캐릭터 시선이 마우스를 따라온다 (CHR-07)
   let gazeRaf = 0;
   let gazeInside = false;
   wrap.addEventListener('pointermove', (e) => {
-    if (e.pointerType !== 'mouse') return;
+    if (e.pointerType !== 'mouse' || !adminSettings.mouseFollow) return;
     gazeInside = true;
     const r = wrap.getBoundingClientRect();
     const nx = ((e.clientX - r.left) / r.width) * 2 - 1;
     // 눈 높이(화면 위쪽 약 1/3)를 기준점으로
     const ny = ((e.clientY - r.top) / r.height) * 2 - 1 + 0.3;
     cancelAnimationFrame(gazeRaf);
-    gazeRaf = requestAnimationFrame(() => x.chars.lookAt(nx, ny));
+    gazeRaf = requestAnimationFrame(() => {
+      if (adminSettings.mouseFollow) x.chars.lookAt(nx, ny);
+    });
   });
   wrap.addEventListener('pointerleave', () => {
     gazeInside = false;
-    x.chars.lookAt(0, 0);
+    if (adminSettings.mouseFollow) x.chars.lookAt(0, 0);
   });
   // 마우스가 없을 때는 가끔 두리번거린다
   setInterval(() => {
-    if (gazeInside || document.hidden || reducedMotion()) return;
+    if ((gazeInside && adminSettings.mouseFollow) || document.hidden || reducedMotion()) return;
     if (Math.random() < 0.5) x.chars.lookAt(0, 0);
     else x.chars.lookAt(rand(-0.6, 0.6), rand(-0.4, 0.3));
   }, 3000);
@@ -684,6 +722,18 @@ function setupAdmin(x: {
   panel.querySelectorAll<HTMLButtonElement>('[data-fx]').forEach((b) =>
     b.addEventListener('click', () => x.stage.effect(b.dataset.fx as 'shake' | 'flash' | 'cutin', '잠깐!')),
   );
+  const mouseFollowBtn = $('#adm-mouse-follow');
+  const syncMouseFollow = () => {
+    mouseFollowBtn.textContent = `마우스 따라 움직이기: ${adminSettings.mouseFollow ? '켬' : '끔'}`;
+    mouseFollowBtn.setAttribute('aria-pressed', String(adminSettings.mouseFollow));
+  };
+  syncMouseFollow();
+  mouseFollowBtn.addEventListener('click', () => {
+    adminSettings.mouseFollow = !adminSettings.mouseFollow;
+    store.set(ADMIN_KEY, adminSettings);
+    if (!adminSettings.mouseFollow) x.chars.lookAt(0, 0);
+    syncMouseFollow();
+  });
   // 가상 시청자 채팅 켜기/끄기 (기본 꺼짐). 실제 시청자 채팅은 이 설정과 관계없이 항상 보인다
   const botsIn = $<HTMLInputElement>('#adm-bots');
   botsIn.checked = adminSettings.bots;

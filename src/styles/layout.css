@@ -342,19 +342,72 @@ body.chat-off .chat {
   font-size: 12px;
 }
 
-.start-overlay {
+.start-screen {
   position: absolute;
   inset: 0;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 14px;
-  border: 0;
-  background: #000a;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: clamp(12px, 3vw, 28px);
+  padding: 16px;
+  overflow-y: auto;
+  background: #050814e8;
   color: #fff;
-  font-size: 16px;
-  font-weight: 600;
   z-index: 6;
+}
+.host-picker {
+  width: min(100%, 620px);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  text-align: center;
+}
+.host-picker legend {
+  width: 100%;
+  margin-bottom: 12px;
+  font-size: clamp(17px, 2.8vw, 24px);
+  font-weight: 700;
+}
+.host-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.host-option {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  border: 2px solid #ffffff44;
+  border-radius: 12px;
+  background: #ffffff0e;
+  cursor: pointer;
+  font-size: clamp(12px, 2vw, 15px);
+}
+.host-option:has(input:checked) { border-color: var(--accent); background: #ffffff26; }
+.host-option:has(input:focus-visible) { outline: 2px solid #fff; outline-offset: 3px; }
+.host-option input { position: absolute; opacity: 0; }
+.host-option img, .host-option .host-icon {
+  width: 100%;
+  height: clamp(48px, 8vh, 82px);
+  border-radius: 8px;
+  object-fit: cover;
+  object-position: center 35%;
+  background: #283552;
+}
+.host-option .host-icon { display: grid; place-items: center; font-size: 44px; }
+.host-picker p { margin: 10px 0 0; color: #bcc9df; font-size: 12px; }
+.start-overlay {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
 }
 .play-big {
   display: grid;
