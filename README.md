@@ -46,13 +46,13 @@ docker compose up -d --build web                                      # 이 PC �
 브라우저 ──HTTPS──▶ 별도 운영 Caddy ──▶ web (nginx) ──/api──▶ api
 ```
 
-- 서버 사양(1 vCPU, 1GB)이 작아 이미지는 Actions 에서 빌드해 `docker save` → `scp` → `docker load` 로 옮깁니다. LLM 은 띄우지 않으므로 AI 자유 대화는 꺼지고, 실시간 시청자 채팅은 동작합니다.
+- 서버 사양(1 vCPU, 1GB)이 작아 이미지는 Actions에서 빌드해 SSH 연결 한 번으로 보냅니다. 서버에서 이미지 태그를 검증하고 `docker load`로 불러옵니다. LLM은 띄우지 않으므로 AI 자유 대화는 꺼지고, 실시간 시청자 채팅은 동작합니다.
 - **음성(TTS)** 은 이 PC(WSL)의 tts 컨테이너를 SSH 역방향 터널로 서버에 잇습니다. 서버 쪽 끝은 유닉스 소켓이라 외부에 열리는 포트가 없고, 서버의 `tts-relay` 컨테이너가 api 에 잇습니다. 이 PC 가 꺼져 있으면 브라우저는 효과음으로 진행합니다.
   ```
   api ──▶ tts-relay (서버) ──▶ ~/live-talk/tts-tunnel/tts.sock ⇐ ssh -R ⇐ WSL ──▶ tts (:8880)
   ```
   터널은 systemd 사용자 서비스 [deploy/tts-tunnel/live-talk-tts-tunnel.service](deploy/tts-tunnel/live-talk-tts-tunnel.service) 로 띄웁니다 (설치 방법은 파일 머리말). 상태: `systemctl --user status live-talk-tts-tunnel`
-- 서버의 `~/live-talk/` 에 [deploy/](deploy/) 의 파일과 `scripts/`(= `public/scripts`)가 올라가고 [deploy/remote-deploy.sh](deploy/remote-deploy.sh) 가 컨테이너를 바꿉니다.
+- CI는 앱 이미지와 `scripts/`(=`public/scripts`)를 전송합니다. 서버 관리자가 강제 명령과 Compose 파일을 따로 설치합니다. [배포 키 설치 및 되돌리기](deploy/README.md)
 - 필요한 설정 (Settings → Secrets and variables → Actions): secrets `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`(배포 전용 키), `DEPLOY_KNOWN_HOSTS`(`ssh-keyscan` 결과), variable `DEPLOY_DOMAIN`.
 - 공용 Caddy가 HTTPS를 처리하고 외부 Docker 네트워크 `edge`를 통해 `live-talk-web:80`으로 요청을 전달합니다. 인증서를 발급하려면 도메인의 A 레코드가 서버 IP 를 가리켜야 합니다.
 - 외부 LLM 을 붙이려면 서버의 `~/live-talk/.env` 에 `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` 를 넣고 `docker compose up -d` 합니다 (배포 때 지워지지 않음).

@@ -1,0 +1,270 @@
+#!/usr/bin/python3 -I
+"""Forced SSH command. Only server-owned Compose configuration is executed."""
+
+import fcntl
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import pwd
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+
+DOCKER = "/usr/bin/docker"
+MAX_BUNDLE = 512 * 1024 * 1024
+MAX_JSON = 1024 * 1024
+REPOS = ("live-talk-web", "live-talk-api")
+SCRIPT = re.compile(r"scripts/[A-Za-z0-9_-]+\.json")
+HEX = r"[0-9a-f]{64}"
+CONFIG = re.compile(rf"(blobs/sha256/{HEX}|{HEX}\.json)")
+LAYER = re.compile(rf"(blobs/sha256/{HEX}|{HEX}/layer\.tar)")
+
+
+class PlainTarInfo(tarfile.TarInfo):
+    @classmethod
+    def frombuf(cls, buf, encoding, errors):
+        member = super().frombuf(buf, encoding, errors)
+        # Neither producer needs extended headers or sparse files.
+        if member.type not in (tarfile.REGTYPE, tarfile.AREGTYPE, tarfile.DIRTYPE,
+                               tarfile.SYMTYPE, tarfile.LNKTYPE) or member.size < 0:
+            raise ValueError("unsupported tar header")
+        return member
+
+
+def members(archive, limit, directories):
+    files = {}
+    seen = set()
+    for member in archive:
+        if len(seen) >= limit or member.name in seen:
+            raise ValueError(f"too many or duplicate tar entries: {member.name!r}")
+        seen.add(member.name)
+        if member.isdir() and member.size == 0 and directories.fullmatch(member.name):
+            continue
+        if not member.isreg():
+            raise ValueError(f"invalid bundle entry: {member.name!r}")
+        files[member.name] = member
+    archive.fileobj.seek(archive.offset)
+    if archive.fileobj.read(1024) != bytes(1024):
+        raise ValueError("missing tar end marker")
+    return files
+
+
+def read_json(archive, member):
+    if member.size > MAX_JSON:
+        raise ValueError(f"JSON too large: {member.name!r}")
+    with archive.extractfile(member) as content:
+        data = content.read()
+    return json.loads(data), data
+
+
+def check_oci_index(index, tags, sha):
+    descriptors = index.get("manifests") if isinstance(index, dict) else None
+    if not isinstance(descriptors, list) or not descriptors:
+        raise ValueError("invalid OCI index")
+    for descriptor in descriptors:
+        annotations = descriptor.get("annotations") if isinstance(descriptor, dict) else None
+        if not isinstance(annotations, dict):
+            raise ValueError("missing OCI image annotations")
+        name = annotations.get("io.containerd.image.name")
+        ref = annotations.get("org.opencontainers.image.ref.name")
+        if any(value is not None and not isinstance(value, str) for value in (name, ref)):
+            raise ValueError("invalid OCI image annotations")
+        if name is not None:
+            name = name.removeprefix("docker.io/library/")
+        if ref is not None and ref != sha:
+            ref = ref.removeprefix("docker.io/library/")
+            if ref not in tags:
+                raise ValueError("unexpected OCI image name or ref")
+        if ((name is None and ref not in tags)
+                or (name is not None and (name not in tags or ref not in (None, sha, name)))):
+            raise ValueError("unexpected OCI image name or ref")
+
+
+def prepare_images(source, target, sha):
+    tags = {f"{repo}:{sha}" for repo in REPOS}
+    with tarfile.open(fileobj=source, mode="r:", tarinfo=PlainTarInfo) as original:
+        files = members(original, 512, re.compile(rf"blobs(/sha256)?|{HEX}"))
+        if "manifest.json" not in files:
+            raise ValueError("missing image manifest.json")
+        manifest, _ = read_json(original, files["manifest.json"])
+        if "index.json" in files:
+            index, _ = read_json(original, files["index.json"])
+            check_oci_index(index, tags, sha)
+        if "repositories" in files:
+            repositories, _ = read_json(original, files["repositories"])
+            if not isinstance(repositories, dict) or any(
+                repo not in REPOS or not isinstance(versions, dict) or set(versions) != {sha}
+                for repo, versions in repositories.items()
+            ):
+                raise ValueError("unexpected image repositories")
+        if not isinstance(manifest, list) or len(manifest) not in (1, 2):
+            raise ValueError("invalid image manifest")
+
+        clean_manifest, referenced, seen = [], set(), set()
+        for image in manifest:
+            if not isinstance(image, dict):
+                raise ValueError("invalid image manifest entry")
+            names, config, layers = (image.get(field) for field in ("RepoTags", "Config", "Layers"))
+            if (not isinstance(names, list) or not names or
+                    any(not isinstance(name, str) or name not in tags or name in seen for name in names)
+                    or len(names) != len(set(names))):
+                raise ValueError("unexpected image RepoTags")
+            if (not isinstance(config, str) or not CONFIG.fullmatch(config)
+                    or not isinstance(layers, list)
+                    or any(not isinstance(layer, str) or not LAYER.fullmatch(layer) for layer in layers)):
+                raise ValueError("invalid image config or layer path")
+            seen.update(names)
+            referenced.update([config, *layers])
+            clean_manifest.append({"Config": config, "RepoTags": names, "Layers": layers})
+        if seen != tags or not referenced.issubset(files):
+            raise ValueError("missing image RepoTags, config or layer")
+
+        # Give Docker only a rebuilt manifest and its blobs. Containerd can
+        # prefer index.json over manifest.json when both exist in the input.
+        with tarfile.open(target, mode="w:", format=tarfile.USTAR_FORMAT) as clean:
+            for name in sorted(referenced):
+                entry = tarfile.TarInfo(name)
+                entry.size = files[name].size
+                with original.extractfile(files[name]) as content:
+                    clean.addfile(entry, content)
+            data = json.dumps(clean_manifest).encode()
+            entry = tarfile.TarInfo("manifest.json")
+            entry.size = len(data)
+            clean.addfile(entry, io.BytesIO(data))
+
+
+def prepare_bundle(root, stage, source, sha):
+    upload = stage / "bundle.tar"
+    signal.alarm(900)
+    try:
+        with upload.open("wb") as output:
+            remaining = MAX_BUNDLE
+            while data := source.read(min(1024 * 1024, remaining + 1)):
+                remaining -= len(data)
+                if remaining < 0:
+                    raise ValueError("bundle exceeds 512 MiB")
+                output.write(data)
+    finally:
+        signal.alarm(0)
+
+    scripts = stage / "scripts"
+    scripts.mkdir()
+    scripts.chmod(0o755)  # The API can read the bind mount as a non-root user.
+    with tarfile.open(upload, mode="r:", tarinfo=PlainTarInfo) as bundle:
+        entries = members(bundle, 128, re.compile(r"scripts"))
+        if not {"compose.sha256", "images.tar"}.issubset(entries):
+            raise ValueError("bundle requires compose.sha256 and images.tar")
+        with bundle.extractfile(entries.pop("compose.sha256")) as digest:
+            actual = (hashlib.sha256((root / "docker-compose.yml").read_bytes()).hexdigest() + "\n").encode()
+            if digest.read(len(actual) + 1) != actual:
+                raise ValueError("compose SHA-256 mismatch: install the repository Compose file on the server")
+        images = entries.pop("images.tar")
+        for name, member in entries.items():
+            if not SCRIPT.fullmatch(name):
+                raise ValueError(f"invalid bundle entry: {name!r}")
+            _, data = read_json(bundle, member)
+            script = scripts / Path(name).name
+            script.write_bytes(data)
+            script.chmod(0o644)
+        with bundle.extractfile(images) as content:
+            prepare_images(content, stage / "images.tar", sha)
+    upload.unlink()
+
+
+def interrupted(signum, _frame):
+    raise ValueError("upload timed out" if signum == signal.SIGALRM else "deployment interrupted")
+
+
+def deploy(root, command, source):
+    match = re.fullmatch(r"deploy ([0-9a-f]{40})", command)
+    if not match:
+        raise ValueError("expected command: deploy <40 lowercase hex characters>")
+    sha = match[1]
+    (root / ".env").stat()
+    with (root / ".deploy.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError("another deployment is running") from None
+        with tempfile.TemporaryDirectory(prefix=".deploy-", dir=root) as work:
+            stage = Path(work)
+            prepare_bundle(root, stage, source, sha)
+            docker_env = {"HOME": str(root.parent), "PATH": "/usr/local/bin:/usr/bin:/bin", "IMAGE_TAG": sha}
+
+            def docker(*args, **kwargs):
+                try:
+                    return subprocess.run([DOCKER, *args], cwd=root, env=docker_env, check=True, **kwargs)
+                except subprocess.CalledProcessError as exc:
+                    raise ValueError(f"docker {' '.join(args)} failed (exit {exc.returncode})") from None
+
+            print("[deploy] Loading validated images", flush=True)
+            with (stage / "images.tar").open("rb") as images:
+                docker("load", stdin=images)
+
+            # Append a managed final assignment without rewriting server-owned dotenv values.
+            dotenv = root / ".env"
+            marker = b"# live-talk-deploy: managed IMAGE_TAG\n"
+            previous = re.sub(rb"(?m)^" + re.escape(marker) + rb"IMAGE_TAG=[a-f0-9]{40}\n\Z",
+                              b"", dotenv.read_bytes())
+            if previous and not previous.endswith(b"\n"):
+                previous += b"\n"
+            next_env = stage / ".env"
+            next_env.write_bytes(previous + marker + f"IMAGE_TAG={sha}\n".encode())
+            next_env.chmod(0o600)
+
+            scripts = root / "scripts"
+            new_scripts = stage / "scripts"
+            old_scripts = stage / "previous-scripts"
+            compose = ("compose", "-f", "docker-compose.yml", "--env-file", ".env")
+            print(f"[deploy] Starting containers (IMAGE_TAG={sha})", flush=True)
+            try:
+                if scripts.exists():
+                    scripts.rename(old_scripts)
+                new_scripts.rename(scripts)
+                # A bind mount keeps the old directory even if the image ID is unchanged.
+                docker(*compose, "up", "-d", "--no-build", "--no-deps", "--force-recreate", "api")
+                docker(*compose, "up", "-d", "--no-build", "--remove-orphans", "--wait", "--wait-timeout", "120")
+                next_env.replace(dotenv)
+            except (OSError, ValueError):
+                if not new_scripts.exists():
+                    scripts.rename(new_scripts)
+                if old_scripts.exists():
+                    old_scripts.rename(scripts)
+                raise
+
+            print("[deploy] Removing old live-talk image tags", flush=True)
+            for repo in REPOS:
+                result = docker("images", repo, "--format", "{{.Repository}}:{{.Tag}}",
+                                capture_output=True, text=True)
+                for tag in result.stdout.splitlines():
+                    if tag != f"{repo}:{sha}" and re.fullmatch(rf"{repo}:[\w][\w.-]{{0,127}}", tag, re.ASCII):
+                        try:
+                            docker("rmi", tag)
+                        except ValueError as exc:
+                            print(f"[deploy] Warning: {exc}", file=sys.stderr)
+            docker(*compose, "ps")
+            print("[deploy] Complete")
+
+
+def main():
+    os.umask(0o077)
+    for sig in (signal.SIGALRM, signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, interrupted)
+    root = Path(pwd.getpwuid(os.getuid()).pw_dir) / "live-talk"
+    try:
+        deploy(root, os.environ.get("SSH_ORIGINAL_COMMAND", ""), sys.stdin.buffer)
+    except (OSError, ValueError, tarfile.TarError, RecursionError) as exc:
+        print(f"[deploy] {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
