@@ -2,8 +2,14 @@ import fcntl
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import runpy
+import select
+import shutil
+import signal
+import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -15,6 +21,7 @@ TAGS = [f"live-talk-web:{SHA}", f"live-talk-api:{SHA}"]
 COMMAND = f"deploy {SHA}"
 COMPOSE = b"services: {}\n"
 BLOB = "blobs/sha256/" + "b" * 64
+DEPLOY_SCRIPT = Path(__file__).with_name("live-talk-deploy")
 
 
 def make_tar(entries, format=tarfile.USTAR_FORMAT):
@@ -63,13 +70,14 @@ class DeployTest(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+        self.root = Path(temp.name) / "live-talk"
+        self.root.mkdir()
         self.root.joinpath("docker-compose.yml").write_bytes(COMPOSE)
         self.env = b"DOMAIN=server.example\nLLM_API_KEY=local-value\nIMAGE_TAG=old\n"
         self.root.joinpath(".env").write_bytes(self.env)
         self.root.joinpath("scripts").mkdir()
         self.root.joinpath("scripts/old.json").write_text("{}")
-        self.deploy = runpy.run_path(str(Path(__file__).with_name("live-talk-deploy")))["deploy"]
+        self.deploy = runpy.run_path(str(DEPLOY_SCRIPT))["deploy"]
         docker = self.root / "docker"
         docker.write_text("""#!/bin/sh
 set -eu
@@ -91,12 +99,25 @@ case "$1" in
       *' up '*)
         if [ -z "${IMAGE_TAG:-}" ]; then
           test -f scripts/old.json
+          if [ -e disconnect ]; then
+            kill -HUP "$PPID"
+            kill -PIPE "$PPID"
+            printf 'recovery stdout\n'
+            printf 'recovery stderr\n' >&2
+          fi
           printf 'previous release\n' > running
         else
           test -f scripts/new.json
           printf 'new release\n' > running
           case " $* " in
-            *' --wait '*) test ! -e fail-compose ;;
+            *' --wait '*)
+              if [ -e disconnect ]; then
+                printf 'compose waiting\n'
+                while [ ! -e continue-compose ]; do sleep 0.02; done
+                if [ ! -e silent-compose ]; then exec /usr/bin/printf 'still waiting\n'; fi
+              fi
+              test ! -e fail-compose
+              ;;
           esac
         fi
         ;;
@@ -173,7 +194,7 @@ esac
         self.assertEqual(self.root.joinpath("running").read_text(), "previous release\n")
         self.assertIn("--force-recreate --wait --wait-timeout 120 api web",
                       self.root.joinpath("docker.log").read_text())
-        self.assertEqual(list(self.root.glob(".deploy-*")), [])
+        self.assertFalse(any(path.is_dir() for path in self.root.glob(".deploy-*")))
 
     def test_first_deploy_failure_removes_only_app_containers(self):
         self.root.joinpath(".env").write_bytes(b"DOMAIN=server.example\n")
@@ -186,7 +207,7 @@ esac
         self.assertFalse(self.root.joinpath("scripts").exists())
         self.assertFalse(self.root.joinpath("running").exists())
         self.assertIn("rm --stop --force api web", self.root.joinpath("docker.log").read_text())
-        self.assertEqual(list(self.root.glob(".deploy-*")), [])
+        self.assertFalse(any(path.is_dir() for path in self.root.glob(".deploy-*")))
 
     def test_prior_tag_without_local_images_cannot_be_restarted(self):
         self.root.joinpath("missing-images").touch()
@@ -196,6 +217,71 @@ esac
         self.assertTrue(self.root.joinpath("scripts/old.json").is_file())
         self.assertEqual(self.root.joinpath(".env").read_bytes(), self.env)
         self.assertFalse(self.root.joinpath("running").exists())
+
+    def check_disconnect_rolls_back(self, *, hangup=False, silent=False, reason):
+        # Run the real entry point from a second installation path with a fake Docker and home.
+        installed = self.root.parent / "bin" / "live-talk-deploy"
+        installed.parent.mkdir()
+        shutil.copyfile(DEPLOY_SCRIPT, installed)
+        launcher = """
+import runpy
+import sys
+from types import SimpleNamespace
+main = runpy.run_path(sys.argv[1])["main"]
+main.__globals__.update(DOCKER=sys.argv[2], pwd=SimpleNamespace(
+    getpwuid=lambda uid: SimpleNamespace(pw_dir=sys.argv[3])))
+sys.exit(main())
+"""
+        log = self.root / ".deploy-rollback.log"
+        log.write_text("obsolete diagnostic\n")
+        self.root.joinpath("disconnect").touch()
+        if silent:
+            self.root.joinpath("silent-compose").touch()
+        with tempfile.TemporaryFile() as upload:
+            upload.write(bundle())
+            upload.seek(0)
+            with subprocess.Popen(
+                [sys.executable, "-c", launcher, str(installed), str(self.root / "docker"),
+                 str(self.root.parent)],
+                cwd=installed.parent, stdin=upload, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                start_new_session=True, env=os.environ | {"SSH_ORIGINAL_COMMAND": COMMAND},
+            ) as process:
+                try:
+                    output = b""
+                    while b"compose waiting\n" not in output:
+                        self.assertTrue(select.select([process.stdout], [], [], 5)[0], output)
+                        chunk = os.read(process.stdout.fileno(), 4096)
+                        self.assertTrue(chunk, output)
+                        output += chunk
+                    process.stdout.close()
+                    if hangup:
+                        os.killpg(process.pid, signal.SIGHUP)
+                    else:
+                        self.root.joinpath("continue-compose").touch()
+                    self.assertEqual(process.wait(timeout=5), 1)
+                finally:
+                    if process.poll() is None:
+                        os.killpg(process.pid, signal.SIGKILL)
+        self.assertEqual(self.root.joinpath(".env").read_bytes(), self.env)
+        self.assertTrue(self.root.joinpath("scripts/old.json").is_file())
+        self.assertEqual(self.root.joinpath("running").read_text(), "previous release\n")
+        diagnostic = log.read_text()
+        self.assertEqual(log.stat().st_mode & 0o777, 0o600)
+        self.assertIn(reason, diagnostic)
+        self.assertIn("recovery stdout", diagnostic)
+        self.assertIn("recovery stderr", diagnostic)
+        self.assertIn("Rollback complete", diagnostic)
+        self.assertNotIn("obsolete diagnostic", diagnostic)
+        self.assertFalse(any(path.is_dir() for path in self.root.glob(".deploy-*")))
+
+    def test_rolls_back_on_hangup(self):
+        self.check_disconnect_rolls_back(hangup=True, reason="SIGHUP")
+
+    def test_rolls_back_on_docker_sigpipe(self):
+        self.check_disconnect_rolls_back(reason="exit -13")
+
+    def test_rolls_back_on_failed_progress_write(self):
+        self.check_disconnect_rolls_back(silent=True, reason="Broken pipe")
 
     def test_same_sha_rolls_back_original_tags(self):
         self.root.joinpath(".env").write_bytes(f"IMAGE_TAG={SHA}\n".encode())

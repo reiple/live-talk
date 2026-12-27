@@ -1,7 +1,9 @@
 #!/usr/bin/python3 -I
 """Forced SSH command. Only server-owned Compose configuration is executed."""
 
+from contextlib import contextmanager
 import fcntl
+from functools import partial
 import hashlib
 import io
 import json
@@ -24,6 +26,7 @@ SCRIPT = re.compile(r"scripts/[A-Za-z0-9_-]+\.json")
 HEX = r"[0-9a-f]{64}"
 CONFIG = re.compile(rf"(blobs/sha256/{HEX}|{HEX}\.json)")
 LAYER = re.compile(rf"(blobs/sha256/{HEX}|{HEX}/layer\.tar)")
+DISCONNECT_SIGNALS = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
 
 
 class PlainTarInfo(tarfile.TarInfo):
@@ -180,7 +183,42 @@ def prepare_bundle(root, stage, source, sha):
 
 
 def interrupted(signum, _frame):
-    raise ValueError("upload timed out" if signum == signal.SIGALRM else "deployment interrupted")
+    if signum == signal.SIGALRM:
+        raise ValueError("upload timed out")
+    # After the first cancellation, let the rollback finish even if more signals arrive.
+    for sig in DISCONNECT_SIGNALS:
+        signal.signal(sig, signal.SIG_IGN)
+    raise ValueError(f"deployment interrupted by {signal.Signals(signum).name}")
+
+
+@contextmanager
+def rollback_output(stage, root):
+    handlers = {sig: signal.signal(sig, signal.SIG_IGN) for sig in DISCONNECT_SIGNALS}
+    path = stage / "rollback.log"
+    try:
+        try:
+            log = path.open("w", encoding="utf-8", errors="backslashreplace")
+        except OSError:
+            log = open(os.devnull, "w")
+        try:
+            yield log
+        finally:
+            try:
+                log.close()
+                if path.exists():
+                    path.replace(root / ".deploy-rollback.log")
+            except OSError:
+                pass  # A diagnostics failure must not mask a rollback failure.
+    finally:
+        for sig, handler in handlers.items():
+            signal.signal(sig, handler)
+
+
+def log_rollback(log, message):
+    try:
+        print(f"[deploy] {message}", file=log, flush=True)
+    except OSError:
+        pass
 
 
 def deploy(root, command, source):
@@ -199,18 +237,24 @@ def deploy(root, command, source):
             prepare_bundle(root, stage, source, sha)
             docker_env = {"HOME": str(root.parent), "PATH": "/usr/local/bin:/usr/bin:/bin"}
 
-            def docker(*args, image_tag=None, **kwargs):
+            def docker(*args, image_tag=None, recovery_log=None, **kwargs):
                 env = docker_env if image_tag is None else docker_env | {"IMAGE_TAG": image_tag}
+                if recovery_log is not None:
+                    kwargs.update(stdin=subprocess.DEVNULL, stdout=recovery_log,
+                                  stderr=subprocess.STDOUT, start_new_session=True)
                 try:
                     return subprocess.run([DOCKER, *args], cwd=root, env=env, check=True, **kwargs)
                 except subprocess.CalledProcessError as exc:
                     raise ValueError(f"docker {' '.join(args)} failed (exit {exc.returncode})") from None
 
-            def remove_image(tag):
+            def remove_image(tag, recovery_log=None):
                 try:
-                    docker("image", "rm", "--no-prune", tag)
+                    docker("image", "rm", "--no-prune", tag, recovery_log=recovery_log)
                 except ValueError as exc:
-                    print(f"[deploy] Warning: {exc}", file=sys.stderr)
+                    if recovery_log is None:
+                        print(f"[deploy] Warning: {exc}", file=sys.stderr)
+                    else:
+                        log_rollback(recovery_log, f"Warning: {exc}")
 
             compose = ("compose", "-f", "docker-compose.yml", "--env-file", ".env")
             # Compose resolves dotenv quoting and interpolation. Capture it without logging secrets.
@@ -267,33 +311,39 @@ def deploy(root, command, source):
                        image_tag=sha)
                 docker(*compose, "up", "-d", "--no-build", "--remove-orphans", "--wait", "--wait-timeout", "120",
                        image_tag=sha)
+                print("[deploy] Containers ready", flush=True)
                 next_env.replace(dotenv)
             except (OSError, ValueError) as error:
                 if not next_env.exists():
                     raise  # The final dotenv rename already committed the new deployment.
-                discarded = []
-                try:
-                    if not new_scripts.exists():
-                        scripts.rename(new_scripts)
-                    if old_scripts.exists():
-                        old_scripts.rename(scripts)
-                    for tag, backup in backups.items():
-                        discard = backup.replace(":deploy-backup-", ":deploy-discard-")
-                        try:
-                            docker("image", "tag", tag, discard)
-                            discarded.append(discard)
-                        except ValueError as exc:
-                            print(f"[deploy] Warning: {exc}", file=sys.stderr)
-                        docker("image", "tag", backup, tag)
-                    if app_started and has_previous:
-                        docker(*compose, "up", "-d", "--no-build", "--pull", "never", "--no-deps",
-                               "--force-recreate", "--wait", "--wait-timeout", "120", "api", "web")
-                    elif app_started:
-                        docker(*compose, "rm", "--stop", "--force", "api", "web", image_tag=sha)
-                except (OSError, ValueError) as recovery_error:
-                    raise ValueError(f"{error}. Rollback failed: {recovery_error}") from None
-                for temporary_tag in [*backups.values(), *discarded]:
-                    remove_image(temporary_tag)
+                with rollback_output(stage, root) as log:
+                    log_rollback(log, f"Deployment failed: {error}")
+                    recover = partial(docker, recovery_log=log)
+                    discarded = []
+                    try:
+                        if not new_scripts.exists():
+                            scripts.rename(new_scripts)
+                        if old_scripts.exists():
+                            old_scripts.rename(scripts)
+                        for tag, backup in backups.items():
+                            discard = backup.replace(":deploy-backup-", ":deploy-discard-")
+                            try:
+                                recover("image", "tag", tag, discard)
+                                discarded.append(discard)
+                            except ValueError as exc:
+                                log_rollback(log, f"Warning: {exc}")
+                            recover("image", "tag", backup, tag)
+                        if app_started and has_previous:
+                            recover(*compose, "up", "-d", "--no-build", "--pull", "never", "--no-deps",
+                                    "--force-recreate", "--wait", "--wait-timeout", "120", "api", "web")
+                        elif app_started:
+                            recover(*compose, "rm", "--stop", "--force", "api", "web", image_tag=sha)
+                        for temporary_tag in [*backups.values(), *discarded]:
+                            remove_image(temporary_tag, recovery_log=log)
+                    except (OSError, ValueError) as recovery_error:
+                        log_rollback(log, f"Rollback failed: {recovery_error}")
+                        raise ValueError(f"{error}. Rollback failed: {recovery_error}") from None
+                    log_rollback(log, "Rollback complete")
                 raise
 
             print("[deploy] Removing old live-talk image tags", flush=True)
@@ -311,13 +361,21 @@ def deploy(root, command, source):
 
 def main():
     os.umask(0o077)
-    for sig in (signal.SIGALRM, signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+    signal.signal(signal.SIGPIPE, signal.SIG_IGN)
+    for sig in (signal.SIGALRM, *DISCONNECT_SIGNALS):
         signal.signal(sig, interrupted)
     root = Path(pwd.getpwuid(os.getuid()).pw_dir) / "live-talk"
     try:
         deploy(root, os.environ.get("SSH_ORIGINAL_COMMAND", ""), sys.stdin.buffer)
     except (OSError, ValueError, tarfile.TarError, RecursionError) as exc:
-        print(f"[deploy] {exc}", file=sys.stderr)
+        # Python flushes its streams on exit. Redirect a broken stream before that flush.
+        with open(os.devnull, "wb") as sink:
+            if isinstance(exc, BrokenPipeError):
+                os.dup2(sink.fileno(), sys.stdout.fileno())
+            try:
+                print(f"[deploy] {exc}", file=sys.stderr, flush=True)
+            except OSError:
+                os.dup2(sink.fileno(), sys.stderr.fileno())
         return 1
     return 0
 
