@@ -32,7 +32,7 @@ class SpeechRequest(BaseModel):
     model: str = "melotts-kr"
     input: str = Field(..., min_length=1, max_length=MAX_INPUT)
     voice: str = "KR"
-    speed: float = Field(1.0, ge=0.5, le=2.0)
+    speed: float = Field(1.0, ge=0.5, le=3.0)  # 캐릭터 속도 × 시청자 배율 (api 의 MAX_TTS_SPEED)
     response_format: str = "wav"
 
 

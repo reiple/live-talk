@@ -5,7 +5,10 @@ import { pageIndexes } from './paginate';
 import { parseLine, plainText, type Token } from './parser';
 
 export interface DialogueSettings {
-  /** 글자당 출력 간격(ms). 0 = 즉시 */
+  /**
+   * 글자당 출력 간격(ms). 0 = 즉시.
+   * 음성이 있는 대사는 음성 길이에 맞추되, 보통(40)보다 빠른 설정이면 그만큼 자막이 앞서간다.
+   */
   charMs: number;
   auto: boolean;
   /** 자동 진행 기본 대기(ms) */
@@ -23,6 +26,18 @@ export interface SayOptions {
 export interface LogEntry {
   name?: string;
   text: string;
+}
+
+/** 자막 속도 '보통' 의 글자당 간격(ms) */
+export const NORMAL_CHAR_MS = 40;
+
+/**
+ * 음성이 있는 대사의 글자당 간격(ms).
+ * 보통 이하 속도면 음성 길이에 맞추고, 더 빠른 설정이면 그 비율만큼 빠르게 (음성보다 느려지지는 않는다).
+ */
+export function voiceCharMs(durationSec: number, chars: number, userMs: number) {
+  const synced = Math.min(400, Math.max(12, (durationSec * 1000 * 0.92) / Math.max(1, chars)));
+  return Math.max(1, synced * Math.min(1, userMs / NORMAL_CHAR_MS));
 }
 
 type Step = { span: HTMLElement } | { wait: number } | { speed: number };
@@ -139,7 +154,7 @@ export class DialogueBox {
       reducedMotion() || userMs === 0
         ? 0
         : speech
-          ? Math.min(400, Math.max(12, (speech.duration * 1000 * 0.92) / Math.max(1, chars)))
+          ? voiceCharMs(speech.duration, chars, userMs)
           : userMs;
     let factor = o.speed ?? 1;
     let n = 0;

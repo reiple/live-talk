@@ -37,6 +37,8 @@ const CACHE_MAX = 40;
 export class VoicePlayer {
   /** 사용자 설정 (캐릭터 음성 켜기/끄기) */
   enabled = true;
+  /** 사용자 설정 음성 속도 배율 (0.5~2). 서버가 이 속도로 합성한다 */
+  rate = 1;
   /** TTS 서버 사용 가능 여부 */
   available = false;
   model = '';
@@ -72,14 +74,15 @@ export class VoicePlayer {
   prepare(plain: string, who: string): Promise<AudioBuffer | null> {
     const text = speechText(plain);
     if (!this.active || !text) return Promise.resolve(null);
-    const key = `${who}\n${text}`;
+    const rate = this.rate;
+    const key = `${who}\n${rate}\n${text}`;
     const hit = this.cache.get(key);
     if (hit) {
       this.cache.delete(key);
       this.cache.set(key, hit);
       return hit;
     }
-    const p = this.fetchBuffer(text, who);
+    const p = this.fetchBuffer(text, who, rate);
     this.cache.set(key, p);
     p.then((b) => {
       if (!b) this.cache.delete(key); // 실패는 캐시하지 않는다
@@ -88,12 +91,13 @@ export class VoicePlayer {
     return p;
   }
 
-  private async fetchBuffer(text: string, who: string): Promise<AudioBuffer | null> {
+  private async fetchBuffer(text: string, who: string, rate: number): Promise<AudioBuffer | null> {
     try {
       const res = await fetch(`${this.base}/tts`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ script: this.script, who, text }),
+        // 기본 속도(1)는 보내지 않는다
+        body: JSON.stringify(rate === 1 ? { script: this.script, who, text } : { script: this.script, who, text, rate }),
         signal: AbortSignal.timeout(15000),
       });
       if (res.status !== 200) return null;

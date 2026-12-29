@@ -23,6 +23,24 @@ export function loadTtsConfig(env: Record<string, string | undefined> = process.
 
 export const MAX_TTS_TEXT = 200;
 
+/** 시청자가 고르는 음성 속도 배율 범위 */
+export const MIN_RATE = 0.5;
+export const MAX_RATE = 2;
+/** 캐릭터 속도 × 시청자 배율의 최대값 (tts 컨테이너의 speed 상한과 같아야 한다) */
+export const MAX_TTS_SPEED = 3;
+
+/** 시청자 음성 속도 배율. 숫자가 아니거나 범위를 벗어나면 1 */
+export function cleanRate(raw: unknown): number {
+  const n = typeof raw === 'number' ? raw : Number(raw);
+  return Number.isFinite(n) && n >= MIN_RATE && n <= MAX_RATE ? n : 1;
+}
+
+/** 실제 합성 속도: 캐릭터 속도 × 시청자 배율 (0.5~MAX_TTS_SPEED, 소수 둘째 자리) */
+export function ttsSpeed(charSpeed: number, rate: number): number {
+  const s = Math.min(MAX_TTS_SPEED, Math.max(0.5, charSpeed * rate));
+  return Math.round(s * 100) / 100;
+}
+
 /**
  * 읽을 문장 정리: 대사 태그/이모지/제어문자 제거, 공백 정리, 길이 제한.
  * 읽을 글자(한글/영문/숫자)가 없으면 null.
