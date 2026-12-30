@@ -33,31 +33,34 @@ CI는 SSH 연결 한 번으로 최대 512 MiB의 tar를 전송한다. 서버는 
 
 ## TTS 터널 키의 유닉스 소켓 전달 제한
 
-[TTS 터널 서비스](tts-tunnel/live-talk-tts-tunnel.service)는 `ssh -R`로 서버의 `~/live-talk/tts-tunnel/tts.sock`을 WSL의 `127.0.0.1:8880`에 연결한다. 키의 `permitopen`과 `permitlisten`은 TCP 전달 대상을 제한한다. 서버에 [터널 계정용 SSH 설정](tts-tunnel/sshd_config)을 설치하면 해당 계정의 유닉스 소켓 전달을 역방향으로 제한한다. 서비스에 적힌 계정과 키 제한은 그대로 사용한다. [OpenSSH 서버 설정](https://man.openbsd.org/sshd_config#AllowStreamLocalForwarding)
+[TTS 터널 서비스](tts-tunnel/live-talk-tts-tunnel.service)는 `ssh -R`로 서버의 `~/live-talk/tts-tunnel/tts.sock`을 WSL의 `127.0.0.1:8880`에 연결한다. 서비스에 명시된 터널 키의 `permitopen="127.0.0.1:1"`은 서버 유닉스 소켓으로 향하는 로컬 전달(`-L`)도 차단한다. [터널 계정용 SSH 설정](tts-tunnel/live-talk-tts-tunnel.conf)은 2차 방어로, 해당 계정의 유닉스 소켓 전달을 역방향으로 제한한다. [OpenSSH 소켓 전달 구현](https://github.com/openssh/openssh-portable/blob/V_8_4_P1/channels.c#L4237) · [OpenSSH 서버 설정](https://man.openbsd.org/sshd_config#AllowStreamLocalForwarding)
 
 설정은 `trsprs` 계정의 모든 SSH 연결에 적용된다. 이 계정에서 로컬 소켓 전달을 쓰는 도구가 있으면 적용 전에 확인한다. 터널 접속 계정이 다른 설치에서는 서비스의 SSH 사용자와 설정 파일의 `Match User`를 같은 값으로 맞춘다.
 
 ### 서버 설정 적용
 
-1. 서버 관리자 SSH 세션을 열어 둔다. 아래 자리표시자는 터널 접속의 실제 값으로 바꾼다. `host`는 서버가 인식하는 클라이언트 호스트 이름이고, `laddr`와 `lport`는 서버가 해당 연결을 받은 주소와 포트다.
+1. 이 설치 절차에는 OpenSSH 서버 8.4 이상이 필요하다. 서버 관리자 SSH 세션을 열어 둔다. 아래 자리표시자는 터널 접속의 실제 값으로 바꾼다. `host`는 서버가 인식하는 클라이언트 호스트 이름이고, `laddr`와 `lport`는 서버가 해당 연결을 받은 주소와 포트다. [OpenSSH 8.4 릴리스 노트](https://www.openssh.com/txt/release-8.4)
 
    ```sh
    tunnel_connection='user=<터널 계정>,addr=<클라이언트 IP>,host=<클라이언트 호스트>,laddr=<서버 수신 IP>,lport=<서버 수신 포트>'
    sudo sshd -T | grep '^allowstreamlocalforwarding '
-   sudo sshd -T -C "$tunnel_connection" | grep '^allowstreamlocalforwarding '
+   sudo sshd -T -C "$tunnel_connection" | grep -E '^(allowstreamlocalforwarding|streamlocalbindunlink|authorizedkeysfile) '
    systemctl list-units --type=service --all ssh.service sshd.service
    ```
 
    `-T`는 전역 값을, `-T -C`는 해당 연결에 적용되는 `Match`까지 반영한 값을 보여 준다. 터널의 접속 조건이 여러 가지면 각각 확인한다. 서비스가 별도 설정 파일(`-f`)이나 옵션(`-o`)으로 실행 중이면 검증에도 같은 인수를 사용한다. [OpenSSH 서버 검증 옵션](https://man.openbsd.org/sshd#C)
+
+   터널 계정의 실제 `authorized_keys`에서 터널 공개 키의 줄에 서비스 파일에 적힌 제한이 모두 붙어 있고, 같은 키의 제한 없는 항목이 없는지 확인한다. 적용값에 `streamlocalbindunlink no`가 있는지도 확인한다. 이 값은 역방향 소켓을 열 때 sshd가 기존 소켓 파일을 자동으로 지우지 않도록 한다. [OpenSSH 소켓 파일 처리](https://man.openbsd.org/sshd_config#StreamLocalBindUnlink)
 
 2. 서버의 신뢰할 수 있는 저장소 체크아웃에서 아래 명령을 실행한다. 활성 SSH 서비스에 맞춰 설정 경로와 서비스 이름을 지정한다.
 
    ```sh
    ssh_config=/etc/ssh/sshd_config
    ssh_unit=ssh.service            # 1단계에서 확인한 활성 서비스 이름을 쓴다.
-   sudo install -o root -g root -m 0644 deploy/tts-tunnel/sshd_config /etc/ssh/live-talk-tts-tunnel.conf &&
+   sudo install -o root -g root -m 0644 deploy/tts-tunnel/live-talk-tts-tunnel.conf /etc/ssh/live-talk-tts-tunnel.conf &&
      backup=$(sudo mktemp /root/sshd-config.tts.XXXXXX) &&
      sudo cp -p -- "$ssh_config" "$backup" &&
+     printf '백업 경로: %s\n' "$backup" &&
      sudoedit "$ssh_config"
    ```
 
@@ -67,20 +70,21 @@ CI는 SSH 연결 한 번으로 최대 512 MiB의 tar를 전송한다. 서버는 
    Include /etc/ssh/live-talk-tts-tunnel.conf
    ```
 
-3. 문법 검사가 성공하고 터널 접속의 적용 값이 `allowstreamlocalforwarding remote`인지 확인한다. 두 조건을 충족하면 기존 관리자 세션을 유지한 채 SSH 설정을 다시 불러온다.
+3. `Include` 대상 파일이 없으면 `sshd -t`가 성공해도 이 정책은 빠질 수 있다. 파일과 문법, 터널 접속의 적용값을 모두 확인한 뒤 기존 관리자 세션을 유지한 채 SSH 설정을 다시 불러온다. 검사에 실패하면 reload 전에 즉시 [백업에서 설정을 복원한다](#서버-설정-되돌리기).
 
    ```sh
-   sudo sshd -t &&
+   sudo test -r /etc/ssh/live-talk-tts-tunnel.conf &&
+     sudo sshd -t &&
      effective_config=$(sudo sshd -T -C "$tunnel_connection") &&
      printf '%s\n' "$effective_config" | grep -x 'allowstreamlocalforwarding remote' &&
+     printf '%s\n' "$effective_config" | grep -x 'streamlocalbindunlink no' &&
      sudo systemctl reload "$ssh_unit"
    ```
 
 4. 별도 터미널에서 일반 관리자 키로 새 SSH 연결을 연다. `admin_target`에는 평소 관리자 SSH 접속 대상을 넣는다. 기존 연결 재사용을 끈 상태로 `ssh -o ControlPath=none "$admin_target"`을 실행한다.
-5. TTS를 실행하는 WSL에서 터널을 다시 연결한다. `live_talk_url`에는 끝의 슬래시를 뺀 웹 서비스 주소를 넣는다.
+5. TTS를 실행하는 WSL에서 `systemctl --user restart live-talk-tts-tunnel`을 실행한다. 서버에 소켓 파일이 남아 있으면 첫 연결이 `remote port forwarding failed`로 실패할 수 있다. `tts-relay`가 남은 소켓을 정리하고 터널이 자동으로 재시도할 때까지 약 30초 기다린 뒤 아래 명령으로 확인한다. `live_talk_url`에는 끝의 슬래시를 뺀 웹 서비스 주소를 넣는다.
 
    ```sh
-   systemctl --user restart live-talk-tts-tunnel
    systemctl --user is-active live-talk-tts-tunnel
    journalctl --user -u live-talk-tts-tunnel -n 30 --no-pager
    curl --fail --show-error "$live_talk_url/api/tts/health"
@@ -92,7 +96,7 @@ CI는 SSH 연결 한 번으로 최대 512 MiB의 tar를 전송한다. 서버는 
 
 ### 서버 설정 되돌리기
 
-유지해 둔 관리자 세션에서 수정한 파일을 복원한다. 문법 검사가 성공하면 reload한다. 새 관리자 SSH 연결을 확인한 뒤 WSL 터널을 다시 연결해 TTS를 확인한다.
+유지해 둔 관리자 세션에서 수정한 파일을 복원한다. 세션이 끊겼으면 서버 콘솔이나 다른 관리자 세션에서 `sudo sh -c 'ls -lt /root/sshd-config.tts.*'`로 백업을 찾는다. 적용할 때 출력한 경로를 `backup`에 넣고, `ssh_config`와 `ssh_unit`도 적용할 때 사용한 값으로 다시 지정한다. 문법 검사가 성공하면 reload한다. 새 관리자 SSH 연결을 확인한 뒤 WSL 터널을 다시 연결해 TTS를 확인한다.
 
 ```sh
 sudo cp -p -- "$backup" "$ssh_config" &&
