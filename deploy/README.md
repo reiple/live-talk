@@ -33,9 +33,9 @@ CI는 SSH 연결 한 번으로 최대 512 MiB의 tar를 전송한다. 서버는 
 
 ## TTS 터널 키의 유닉스 소켓 전달 제한
 
-[TTS 터널 서비스](tts-tunnel/live-talk-tts-tunnel.service)는 `ssh -R`로 서버의 `~/live-talk/tts-tunnel/tts.sock`을 WSL의 `127.0.0.1:8880`에 연결한다. 키의 `permitopen`과 `permitlisten`은 TCP 전달 대상을 제한한다. 서버에서 `AllowStreamLocalForwarding remote`를 적용하면 역방향 소켓 전달(`-R`)을 유지하면서 Docker 소켓 등 서버 소켓으로 향하는 로컬 전달(`-L`)을 막을 수 있다. [OpenSSH 서버 설정](https://man.openbsd.org/sshd_config#AllowStreamLocalForwarding) · [SSH 역방향 전달](https://man.openbsd.org/ssh#R)
+[TTS 터널 서비스](tts-tunnel/live-talk-tts-tunnel.service)는 `ssh -R`로 서버의 `~/live-talk/tts-tunnel/tts.sock`을 WSL의 `127.0.0.1:8880`에 연결한다. 키의 `permitopen`과 `permitlisten`은 TCP 전달 대상을 제한한다. 서버에 [터널 계정용 SSH 설정](tts-tunnel/sshd_config)을 설치하면 해당 계정의 유닉스 소켓 전달을 역방향으로 제한한다. 서비스에 적힌 계정과 키 제한은 그대로 사용한다. [OpenSSH 서버 설정](https://man.openbsd.org/sshd_config#AllowStreamLocalForwarding)
 
-전역 설정은 SSH 로컬 소켓 전달을 사용하는 원격 개발 도구나 별도로 소켓 전달을 구성한 Docker 접속에도 영향을 준다. 표준 Docker CLI의 `ssh://` 컨텍스트는 SSH 원격 명령으로 연결한다. 다른 계정에 로컬 소켓 전달이 필요하면 `Match User`로 터널 계정에만 제한을 적용한다. 계정 단위 제한은 그 계정의 모든 키와 접속에 적용된다. [Docker CLI의 SSH 연결 구현](https://github.com/docker/cli/blob/master/cli/connhelper/connhelper.go)
+설정은 `trsprs` 계정의 모든 SSH 연결에 적용된다. 이 계정에서 로컬 소켓 전달을 쓰는 도구가 있으면 적용 전에 확인한다. 터널 접속 계정이 다른 설치에서는 서비스의 SSH 사용자와 설정 파일의 `Match User`를 같은 값으로 맞춘다.
 
 ### 서버 설정 적용
 
@@ -50,28 +50,30 @@ CI는 SSH 연결 한 번으로 최대 512 MiB의 tar를 전송한다. 서버는 
 
    `-T`는 전역 값을, `-T -C`는 해당 연결에 적용되는 `Match`까지 반영한 값을 보여 준다. 터널의 접속 조건이 여러 가지면 각각 확인한다. 서비스가 별도 설정 파일(`-f`)이나 옵션(`-o`)으로 실행 중이면 검증에도 같은 인수를 사용한다. [OpenSSH 서버 검증 옵션](https://man.openbsd.org/sshd#C)
 
-2. `/etc/ssh/sshd_config`와 `Include` 지시문을 확인한다. `sshd_config.d/*.conf`는 `Include`가 위치한 곳에서 파일 이름순으로 읽으며, 전역 값은 먼저 읽은 값이 적용된다. 기존 유효 항목을 수정하거나, 전역 값이 없으면 전역 영역의 첫 `Match` 앞에 추가한다. 접속에 적용되는 `Match` 값은 전역 값을 덮어쓴다. 해당 키워드를 지정한 `Match` 블록이 여러 개 일치하면 처음 일치한 블록의 값이 우선한다. [OpenSSH Include](https://man.openbsd.org/sshd_config#Include) · [OpenSSH Match](https://man.openbsd.org/sshd_config#Match)
+2. 서버의 신뢰할 수 있는 저장소 체크아웃에서 아래 명령을 실행한다. 활성 SSH 서비스에 맞춰 설정 경로와 서비스 이름을 지정한다.
 
    ```sh
-   ssh_config=/etc/ssh/sshd_config  # 기존 Include 파일을 수정한다면 그 경로로 바꾼다.
+   ssh_config=/etc/ssh/sshd_config
    ssh_unit=ssh.service            # 1단계에서 확인한 활성 서비스 이름을 쓴다.
-   backup=$(sudo mktemp /root/sshd-config.tts.XXXXXX) &&
+   sudo install -o root -g root -m 0644 deploy/tts-tunnel/sshd_config /etc/ssh/live-talk-tts-tunnel.conf &&
+     backup=$(sudo mktemp /root/sshd-config.tts.XXXXXX) &&
      sudo cp -p -- "$ssh_config" "$backup" &&
      sudoedit "$ssh_config"
    ```
 
-   편집기에서 아래 설정을 넣는다. 계정에만 적용하는 경우 해당 `Match User` 블록에 넣는다.
+   편집기에서 아래 줄을 파일 맨 위에 추가한다. 여러 `Match`가 같은 항목을 설정하면 먼저 일치한 블록의 값이 적용된다. [OpenSSH Include](https://man.openbsd.org/sshd_config#Include) · [OpenSSH Match](https://man.openbsd.org/sshd_config#Match)
 
    ```text
-   AllowStreamLocalForwarding remote
+   Include /etc/ssh/live-talk-tts-tunnel.conf
    ```
 
 3. 문법 검사가 성공하고 터널 접속의 적용 값이 `allowstreamlocalforwarding remote`인지 확인한다. 두 조건을 충족하면 기존 관리자 세션을 유지한 채 SSH 설정을 다시 불러온다.
 
    ```sh
-   sudo sshd -t
-   sudo sshd -T -C "$tunnel_connection" | grep '^allowstreamlocalforwarding '
-   sudo systemctl reload "$ssh_unit"
+   sudo sshd -t &&
+     effective_config=$(sudo sshd -T -C "$tunnel_connection") &&
+     printf '%s\n' "$effective_config" | grep -x 'allowstreamlocalforwarding remote' &&
+     sudo systemctl reload "$ssh_unit"
    ```
 
 4. 별도 터미널에서 일반 관리자 키로 새 SSH 연결을 연다. `admin_target`에는 평소 관리자 SSH 접속 대상을 넣는다. 기존 연결 재사용을 끈 상태로 `ssh -o ControlPath=none "$admin_target"`을 실행한다.
@@ -86,7 +88,7 @@ CI는 SSH 연결 한 번으로 최대 512 MiB의 tar를 전송한다. 서버는 
 
    `active` 상태와 로그를 확인한다. 상태 API가 HTTP 200과 `"ok":true`를 반환하면 브라우저에서 캐릭터 음성을 켜고 짧은 대사가 실제로 재생되는지 확인한다.
 
-6. 새 관리자 세션에서 1단계의 `tunnel_connection`을 다시 지정하고 `sudo sshd -T -C "$tunnel_connection" | grep '^allowstreamlocalforwarding '`으로 `remote`를 재확인한다. 이 값은 새 연결의 로컬 소켓 전달을 거부하므로 Docker 소켓에 접속하지 않고 차단 정책을 확인할 수 있다. reload 전에 성립한 연결에는 이전 정책이 적용되므로 해당 터널 키로 맺은 연결이 남아 있다면 종료한다.
+6. 새 관리자 세션에서 1단계의 `tunnel_connection`을 다시 지정하고 `sudo sshd -T -C "$tunnel_connection" | grep -x 'allowstreamlocalforwarding remote'`로 적용값을 재확인한다. reload 전에 성립한 연결에는 이전 정책이 적용되므로 해당 터널 키로 맺은 기존 연결이 남아 있다면 종료한다.
 
 ### 서버 설정 되돌리기
 
