@@ -11,7 +11,7 @@
 # 필요한 것: ~/.ssh/live_talk_tts_tunnel 키 (서버 authorized_keys 에
 #   restrict,port-forwarding,permitopen="127.0.0.1:1",permitlisten="127.0.0.1:1",command="/bin/sleep infinity" 제한으로 등록), known_hosts 에 서버 호스트 키
 #   authorized_keys에서 permitopen="none"을 쓰면 이 키의 로그인 자체가 거부된다.
-#   서버에서 AllowStreamLocalForwarding remote를 적용한다. 설치 및 되돌리기는 deploy/README.md 참고.
+#   서비스를 시작하기 전에 서버에 같은 디렉터리의 live-talk-tts-tunnel.conf를 적용한다. deploy/README.md 참고.
 [Unit]
 Description=live-talk TTS reverse tunnel to personal-server
 After=network-online.target
